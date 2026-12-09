@@ -31,5 +31,14 @@ services:
       db:
         condition: service_healthy
 
+  web:
+    build: ./frontend
+    environment:
+      API_UPSTREAM: http://api:8000
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    depends_on:
+      - api
+
 volumes:
   pgdata:
