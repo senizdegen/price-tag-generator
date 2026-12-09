@@ -52,3 +52,7 @@ asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
 markers = ["db: test needs Postgres"]
+
+[[tool.mypy.overrides]]
+module = ["pymupdf.*", "reportlab.*"]
+disallow_untyped_calls = false

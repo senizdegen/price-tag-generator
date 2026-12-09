@@ -22,3 +22,14 @@ def samsung(products: list[dict[str, Any]]) -> dict[str, Any]:
 @pytest.fixture(scope="session")
 def airpods(products: list[dict[str, Any]]) -> dict[str, Any]:
     return products[2]
+
+
+@pytest.fixture(scope="session")
+def png_asset() -> bytes:
+    from io import BytesIO
+
+    from PIL import Image
+
+    buffer = BytesIO()
+    Image.new("RGBA", (16, 16), (138, 43, 226, 255)).save(buffer, format="PNG")
+    return buffer.getvalue()
