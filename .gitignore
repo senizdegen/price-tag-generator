@@ -18,3 +18,10 @@ dist/
 # Editor and operating system
 .idea/
 .DS_Store
+
+# Node
+node_modules/
+frontend/dist/
+.mypy_cache/
+.ruff_cache/
+.superpowers/

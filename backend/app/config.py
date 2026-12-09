@@ -1,0 +1,50 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+
+
+def _default_products_json() -> Path:
+    # In Docker the file is copied next to the app; locally it lives in the repo's samples/.
+    for candidate in (
+        BACKEND_DIR / "samples" / "products.json",
+        BACKEND_DIR.parent / "samples" / "products.json",
+    ):
+        if candidate.exists():
+            return candidate
+    return BACKEND_DIR / "samples" / "products.json"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/pricetags"
+    jwt_secret: str = "dev-secret-change-me-please-32-bytes-min"
+    jwt_ttl_minutes: int = 720
+    cookie_secure: bool = False
+
+    admin_username: str = "admin"
+    admin_password: str = "admin"
+    viewer_username: str = "viewer"
+    viewer_password: str = "viewer"
+
+    render_workers: int = 2
+    products_json: Path = _default_products_json()
+    seed_dir: Path = BACKEND_DIR / "seed_data"
+
+    @field_validator("database_url")
+    @classmethod
+    def _asyncpg_driver(cls, value: str) -> str:
+        # Railway and most hosts hand out postgres:// or postgresql:// URLs.
+        for prefix in ("postgres://", "postgresql://"):
+            if value.startswith(prefix):
+                return "postgresql+asyncpg://" + value[len(prefix) :]
+        return value
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
