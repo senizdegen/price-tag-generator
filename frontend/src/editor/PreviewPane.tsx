@@ -1,5 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { AlertCircle, ScanEye } from 'lucide-react'
 import { api } from '../api'
+import { Badge, Spinner, cx } from '../components/ui'
 import { useBlobUrl } from '../hooks/useBlobUrl'
 import { useDebounced } from '../hooks/useDebounced'
 import type { TemplateDefinition } from '../types'
@@ -16,15 +18,26 @@ export default function PreviewPane({ definition, productId }: { definition: Tem
   const url = useBlobUrl(preview.data)
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center text-xs font-semibold tracking-wide text-gray-400 uppercase">
-        Точное превью (как в PDF)
-        {preview.isFetching && <span className="ml-auto font-normal normal-case">обновление…</span>}
+    <div>
+      <header className="flex items-center gap-2 px-4 py-3">
+        <ScanEye className="size-4 text-slate-400" />
+        <h3 className="text-sm font-semibold text-slate-900">Точное превью</h3>
+        <Badge tone="green">как в PDF</Badge>
+        {preview.isFetching && <Spinner className="ml-auto size-4" />}
+      </header>
+      <div className="checker mx-4 mb-4 flex min-h-36 items-center justify-center rounded-xl p-4">
+        {url ? (
+          <img src={url} alt="Превью ценника" className={cx('max-w-full shadow-[0_8px_24px_-8px_rgb(16_24_40/0.3)] transition-opacity', (preview.isError || preview.isFetching) && 'opacity-50')} />
+        ) : (
+          <Spinner />
+        )}
       </div>
-      <div className="checker flex min-h-32 items-center justify-center rounded-lg p-3">
-        {url && <img src={url} alt="Превью ценника" className={`max-w-full shadow ${preview.isError ? 'opacity-40' : ''}`} />}
-      </div>
-      {preview.isError && <p className="rounded bg-red-50 px-2 py-1 text-xs text-red-700">{preview.error.message}</p>}
+      {preview.isError && (
+        <p className="mx-4 mb-4 flex gap-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 ring-1 ring-red-100">
+          <AlertCircle className="mt-px size-3.5 shrink-0" />
+          {preview.error.message}
+        </p>
+      )}
     </div>
   )
 }

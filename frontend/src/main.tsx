@@ -3,7 +3,9 @@ import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { AuthProvider, RequireAuth } from './auth'
+import { FeedbackProvider } from './components/feedback'
 import Layout from './components/Layout'
+import { Spinner } from './components/ui'
 import './index.css'
 import Login from './pages/Login'
 import Print from './pages/Print'
@@ -21,6 +23,7 @@ createRoot(document.getElementById('root')!).render(
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <AuthProvider>
+          <FeedbackProvider>
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route
@@ -35,7 +38,7 @@ createRoot(document.getElementById('root')!).render(
               <Route
                 path="/templates/:id/edit"
                 element={
-                  <Suspense fallback={<p className="text-gray-500">Загрузка редактора…</p>}>
+                  <Suspense fallback={<div className="flex h-96 items-center justify-center"><Spinner /></div>}>
                     <Editor />
                   </Suspense>
                 }
@@ -44,6 +47,7 @@ createRoot(document.getElementById('root')!).render(
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </FeedbackProvider>
         </AuthProvider>
       </BrowserRouter>
     </QueryClientProvider>

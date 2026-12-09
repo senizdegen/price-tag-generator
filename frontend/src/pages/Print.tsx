@@ -1,19 +1,71 @@
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
-import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { AlertCircle, ChevronLeft, ChevronRight, FileDown, PackageSearch, Pencil, Printer, RotateCcw, Search } from 'lucide-react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Link, useSearchParams } from 'react-router'
 import { api } from '../api'
+import { useFeedback } from '../components/feedback'
+import { Button, EmptyState, Spinner, Stepper, Switch, buttonClass, cx } from '../components/ui'
+import { MM_PER_UNIT } from '../editor/units'
 import { useBlobUrl } from '../hooks/useBlobUrl'
 import { useDebounced } from '../hooks/useDebounced'
-import type { PageSettings, PrintRequest } from '../types'
+import type { PageSettings, PrintRequest, TemplateOut } from '../types'
 
 const formatPrice = (value: number) => value.toLocaleString('ru-RU')
+const A4 = { width: 210, height: 297 }
+
+/** Same grid maths as backend/app/rendering/layout.py, for the live "per sheet" hint. */
+function sheetGrid(template: TemplateOut | undefined, page: PageSettings) {
+  if (!template) return null
+  const k = MM_PER_UNIT[template.definition.unit]
+  const w = template.definition.size.width * k
+  const h = template.definition.size.height * k
+  const cols = Math.floor((A4.width - 2 * page.margin + page.gap) / (w + page.gap) + 1e-9)
+  const rows = Math.floor((A4.height - 2 * page.margin + page.gap) / (h + page.gap) + 1e-9)
+  return { cols: Math.max(0, cols), rows: Math.max(0, rows) }
+}
+
+function Step({ n, title, aside, children }: { n: number; title: string; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="card">
+      <header className="flex items-center gap-3 px-5 pt-4 pb-3">
+        <span className="flex size-6 items-center justify-center rounded-full bg-brand-600 text-xs font-bold text-white">{n}</span>
+        <h2 className="font-semibold text-slate-900">{title}</h2>
+        <div className="ml-auto">{aside}</div>
+      </header>
+      <div className="px-5 pb-5">{children}</div>
+    </section>
+  )
+}
+
+function MmInput({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+  return (
+    <label className="block">
+      <span className="label">{label}</span>
+      <span className="relative block">
+        <input type="number" min={0} max={50} step={0.5} className="input pr-10" value={value} onChange={(e) => onChange(Math.max(0, Math.min(50, Number(e.target.value))))} />
+        <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-slate-400">мм</span>
+      </span>
+    </label>
+  )
+}
+
+function Stat({ value, label }: { value: ReactNode; label: string }) {
+  return (
+    <div>
+      <div className="text-xl font-bold text-slate-900 tabular-nums">{value}</div>
+      <div className="text-xs text-slate-500">{label}</div>
+    </div>
+  )
+}
 
 export default function Print() {
   const [params, setParams] = useSearchParams()
+  const { toast } = useFeedback()
   const templates = useQuery({ queryKey: ['templates'], queryFn: api.templates })
   const products = useQuery({ queryKey: ['products'], queryFn: api.products })
 
   const templateId = params.get('template') ?? templates.data?.[0]?.id ?? ''
+  const template = templates.data?.find((t) => t.id === templateId)
   const [copies, setCopies] = useState<Record<string, number>>({})
   const [page, setPage] = useState<PageSettings>({ margin: 5, gap: 0, cut_lines: true })
   const [pageNumber, setPageNumber] = useState(1)
@@ -27,6 +79,7 @@ export default function Print() {
     }
   }, [products.data, copies])
 
+  const setAll = (n: number) => setCopies(Object.fromEntries((products.data ?? []).map((p) => [p.id, n])))
   const selectedCount = Object.values(copies).filter((n) => n > 0).length
   const query = search.trim().toLowerCase()
   const visible = (products.data ?? []).filter(
@@ -43,192 +96,193 @@ export default function Print() {
   }, [templateId, copies, page])
   const debounced = useDebounced(request, 350)
   const total = request?.items.reduce((sum, i) => sum + i.copies, 0) ?? 0
+  const grid = sheetGrid(template, page)
+  const perSheet = grid ? grid.cols * grid.rows : 0
+  const sheets = perSheet ? Math.max(1, Math.ceil(total / perSheet)) : 0
 
   const preview = useQuery({
     queryKey: ['page-preview', debounced, pageNumber],
     queryFn: () => api.pagePreview({ ...debounced!, page_number: pageNumber }),
-    enabled: !!debounced,
+    enabled: !!debounced && perSheet > 0,
     placeholderData: keepPreviousData,
   })
-  const previewUrl = useBlobUrl(preview.data?.blob)
-  const pages = preview.data?.pages ?? 1
+  const previewUrl = useBlobUrl(request && perSheet > 0 ? preview.data?.blob : null)
+  const pages = preview.data?.pages ?? sheets
 
   useEffect(() => {
-    if (pageNumber > pages) setPageNumber(pages)
+    if (pages && pageNumber > pages) setPageNumber(pages)
   }, [pages, pageNumber])
 
   const download = useMutation({
     mutationFn: async () => {
-      const { blob } = await api.renderPdf(request!)
+      const { blob, pages } = await api.renderPdf(request!)
       const url = URL.createObjectURL(blob)
-      const a = Object.assign(document.createElement('a'), { href: url, download: 'price-tags.pdf' })
-      a.click()
+      const name = `ценники-${(template?.name ?? 'шаблон').replace(/[\\/:*?"<>|]+/g, '')}.pdf`
+      Object.assign(document.createElement('a'), { href: url, download: name }).click()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
+      return pages
     },
+    onSuccess: (pages) => toast('success', 'PDF готов', `${total} ценников на ${pages} лист(ах) A4`),
+    onError: (e: Error) => toast('error', 'Не удалось собрать PDF', e.message),
   })
 
-  const error = (preview.error ?? download.error)?.message
-
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-      <section className="space-y-5">
-        <h1 className="text-xl font-semibold">Печать ценников</h1>
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Печать ценников</h1>
+        <p className="mt-1 text-sm text-slate-500">Выберите шаблон и товары — лист A4 обновляется сразу.</p>
+      </div>
 
-        <div>
-          <label className="label">Шаблон</label>
-          <select
-            className="input"
-            value={templateId}
-            onChange={(e) => {
-              setParams({ template: e.target.value })
-              setPageNumber(1)
-            }}
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="space-y-5">
+          <Step
+            n={1}
+            title="Шаблон"
+            aside={
+              template && (
+                <Link to={`/templates/${template.id}/edit`} className={buttonClass('ghost', 'sm')}>
+                  <Pencil className="size-3.5" />
+                  Изменить
+                </Link>
+              )
+            }
           >
-            {templates.data?.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="card overflow-hidden">
-          <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 p-2">
-            <input
-              className="input-sm min-w-48 flex-1"
-              placeholder="Поиск по названию или артикулу"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            <label className="flex items-center gap-2 text-sm text-gray-600">
-              <input type="checkbox" checked={onlySelected} onChange={(e) => setOnlySelected(e.target.checked)} />
-              Только выбранные ({selectedCount})
-            </label>
-            <button
-              className="btn px-2 py-1 text-xs"
-              disabled={selectedCount === 0}
-              onClick={() => setCopies(Object.fromEntries((products.data ?? []).map((p) => [p.id, 0])))}
+            <select
+              className="input"
+              value={templateId}
+              onChange={(e) => {
+                setParams({ template: e.target.value })
+                setPageNumber(1)
+              }}
             >
-              Сбросить
-            </button>
-          </div>
-          <div className="max-h-[28rem] overflow-auto">
-          <table className="w-full text-sm">
-            <thead className="sticky top-0 bg-gray-50 text-left text-xs text-gray-500">
-              <tr>
-                <th className="px-3 py-2">Товар</th>
-                <th className="px-3 py-2 text-right">Цена</th>
-                <th className="w-28 px-3 py-2">Копий</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.length === 0 && (
-                <tr>
-                  <td colSpan={3} className="px-3 py-6 text-center text-gray-400">
-                    {onlySelected && !query ? 'Ничего не выбрано' : 'Ничего не найдено'}
-                  </td>
-                </tr>
-              )}
-              {visible.map((p) => (
-                <tr key={p.id} className="border-t border-gray-100">
-                  <td className="px-3 py-2">{p.name}</td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap text-gray-600">
-                    {formatPrice(p.price_without_tariff)} ₸
-                  </td>
-                  <td className="px-3 py-2">
-                    <input
-                      type="number"
-                      min={0}
-                      max={1000}
-                      className="input-sm"
-                      placeholder="0"
-                      value={copies[p.id] || ''}
-                      onFocus={(e) => e.target.select()}
-                      onChange={(e) =>
-                        setCopies({ ...copies, [p.id]: Math.max(0, Math.min(1000, Number(e.target.value))) })
-                      }
-                    />
-                  </td>
-                </tr>
+              {templates.data?.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} — {t.definition.size.width} × {t.definition.size.height} {t.definition.unit === 'mm' ? 'мм' : 'см'}
+                </option>
               ))}
-            </tbody>
-          </table>
-          </div>
-        </div>
+            </select>
+          </Step>
 
-        <div className="grid grid-cols-3 items-end gap-3">
-          <div>
-            <label className="label">Поля листа, мм</label>
-            <input
-              type="number"
-              min={0}
-              max={50}
-              className="input-sm"
-              value={page.margin}
-              onChange={(e) => setPage({ ...page, margin: Number(e.target.value) })}
-            />
-          </div>
-          <div>
-            <label className="label">Отступ между, мм</label>
-            <input
-              type="number"
-              min={0}
-              max={50}
-              className="input-sm"
-              value={page.gap}
-              onChange={(e) => setPage({ ...page, gap: Number(e.target.value) })}
-            />
-          </div>
-          <label className="flex items-center gap-2 pb-1 text-sm">
-            <input
-              type="checkbox"
-              checked={page.cut_lines}
-              onChange={(e) => setPage({ ...page, cut_lines: e.target.checked })}
-            />
-            Линии реза
-          </label>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <button
-            className="btn-primary"
-            disabled={!request || download.isPending}
-            onClick={() => download.mutate()}
+          <Step
+            n={2}
+            title="Товары и количество"
+            aside={
+              <div className="flex gap-1">
+                <Button size="sm" variant="ghost" onClick={() => setAll(1)}>
+                  Все по 1
+                </Button>
+                <Button size="sm" variant="ghost" icon={RotateCcw} disabled={selectedCount === 0} onClick={() => setAll(0)}>
+                  Сбросить
+                </Button>
+              </div>
+            }
           >
-            {download.isPending ? 'Готовим PDF…' : 'Скачать PDF'}
-          </button>
-          <span className="text-sm text-gray-500">
-            {total} ценников · {pages} лист(ов) A4
-          </span>
-        </div>
-        {error && <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
-      </section>
+            <div className="mb-3 flex items-center gap-3">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-slate-400" />
+                <input className="input pl-9" placeholder="Поиск по названию или артикулу" value={search} onChange={(e) => setSearch(e.target.value)} />
+              </div>
+              <Switch checked={onlySelected} onChange={setOnlySelected} label={<span className="whitespace-nowrap">Выбранные · {selectedCount}</span>} />
+            </div>
+            <div className="scroll-thin -mx-5 max-h-[26rem] overflow-auto border-y border-slate-100">
+              {visible.length === 0 ? (
+                <EmptyState icon={PackageSearch} title={onlySelected && !query ? 'Ничего не выбрано' : 'Ничего не найдено'}>
+                  {onlySelected && !query ? 'Укажите количество хотя бы у одного товара.' : 'Попробуйте другой запрос.'}
+                </EmptyState>
+              ) : (
+                <ul className="divide-y divide-slate-100">
+                  {visible.map((p) => {
+                    const n = copies[p.id] ?? 0
+                    return (
+                      <li key={p.id} className={cx('flex items-center gap-4 px-5 py-3 transition', n > 0 ? 'bg-brand-50/40' : 'hover:bg-slate-50')}>
+                        <span className={cx('size-1.5 shrink-0 rounded-full', n > 0 ? 'bg-brand-500' : 'bg-slate-200')} />
+                        <div className="min-w-0 flex-1">
+                          <p className={cx('truncate text-sm font-medium', n > 0 ? 'text-slate-900' : 'text-slate-600')} title={p.name}>
+                            {p.name}
+                          </p>
+                          <p className="text-xs text-slate-400">
+                            {formatPrice(p.price_without_tariff)} ₸ · {p.id}
+                          </p>
+                        </div>
+                        <Stepper value={n} onChange={(v) => setCopies({ ...copies, [p.id]: v })} />
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
+          </Step>
 
-      <section className="space-y-3">
-        <div className="flex items-center gap-2 text-sm">
-          <span className="mr-auto font-medium text-gray-700">Предпросмотр листа</span>
-          <button className="btn" disabled={pageNumber <= 1} onClick={() => setPageNumber(pageNumber - 1)}>
-            ←
-          </button>
-          <span>
-            {pageNumber} / {pages}
-          </span>
-          <button className="btn" disabled={pageNumber >= pages} onClick={() => setPageNumber(pageNumber + 1)}>
-            →
-          </button>
+          <Step n={3} title="Лист A4">
+            <div className="grid grid-cols-2 gap-4">
+              <MmInput label="Поля листа" value={page.margin} onChange={(margin) => setPage({ ...page, margin })} />
+              <MmInput label="Отступ между ценниками" value={page.gap} onChange={(gap) => setPage({ ...page, gap })} />
+            </div>
+            <div className="mt-4 flex items-center justify-between gap-4">
+              <Switch checked={page.cut_lines} onChange={(cut_lines) => setPage({ ...page, cut_lines })} label="Пунктирные линии реза" />
+              {grid && (
+                <span className={cx('text-sm', perSheet ? 'text-slate-500' : 'font-medium text-red-600')}>
+                  {perSheet ? `${grid.cols} × ${grid.rows} = ${perSheet} на листе` : 'Ценник не помещается на A4'}
+                </span>
+              )}
+            </div>
+          </Step>
         </div>
-        <div className="card relative flex min-h-96 items-center justify-center bg-gray-100 p-4">
-          {previewUrl ? (
-            <img
-              src={previewUrl}
-              alt="Предпросмотр листа"
-              className={`w-full max-w-xl bg-white shadow-lg transition-opacity ${preview.isFetching ? 'opacity-60' : ''}`}
-            />
-          ) : (
-            <span className="text-sm text-gray-400">Выберите товары для печати</span>
+
+        <aside className="card sticky top-24 overflow-hidden">
+          <header className="flex items-center gap-2 border-b border-slate-100 px-5 py-3">
+            <Printer className="size-4 text-slate-400" />
+            <h2 className="mr-auto font-semibold text-slate-900">Предпросмотр листа</h2>
+            {preview.isFetching && <Spinner className="size-4" />}
+            <div className="flex items-center gap-1">
+              <button className={buttonClass('ghost', 'sm', 'w-8 px-0 disabled:opacity-40')} disabled={pageNumber <= 1} onClick={() => setPageNumber(pageNumber - 1)} aria-label="Предыдущий лист">
+                <ChevronLeft className="size-4" />
+              </button>
+              <span className="min-w-14 text-center text-sm text-slate-600 tabular-nums">
+                {pages ? pageNumber : 0} / {pages}
+              </span>
+              <button className={buttonClass('ghost', 'sm', 'w-8 px-0 disabled:opacity-40')} disabled={pageNumber >= pages} onClick={() => setPageNumber(pageNumber + 1)} aria-label="Следующий лист">
+                <ChevronRight className="size-4" />
+              </button>
+            </div>
+          </header>
+          <div className="flex items-center gap-6 border-b border-slate-100 bg-slate-50/60 px-5 py-3.5">
+            <Stat value={total} label="ценников" />
+            <Stat value={perSheet || '—'} label="на листе" />
+            <Stat value={total ? pages : 0} label="листов A4" />
+            <Button className="ml-auto" variant="primary" size="lg" icon={FileDown} loading={download.isPending} disabled={!request || perSheet === 0} onClick={() => download.mutate()}>
+              {download.isPending ? 'Собираем PDF…' : 'Скачать PDF'}
+            </Button>
+          </div>
+
+          <div className="checker flex min-h-[20rem] items-center justify-center p-5">
+            {previewUrl ? (
+              <img
+                src={previewUrl}
+                alt="Предпросмотр листа"
+                className={cx('aspect-[210/297] max-h-[calc(100vh-22rem)] w-auto max-w-full bg-white shadow-[0_20px_40px_-16px_rgb(16_24_40/0.35)] transition-opacity', preview.isFetching && 'opacity-60')}
+              />
+            ) : !request ? (
+              <EmptyState icon={PackageSearch} title="Нечего печатать">
+                Укажите количество копий у товаров слева.
+              </EmptyState>
+            ) : perSheet === 0 ? (
+              <EmptyState icon={AlertCircle} title="Ценник больше листа A4">
+                Уменьшите поля листа или размер шаблона.
+              </EmptyState>
+            ) : (
+              <Spinner />
+            )}
+          </div>
+          {preview.isError && (
+            <p className="flex items-center gap-2 border-t border-red-100 bg-red-50 px-5 py-2.5 text-sm text-red-700">
+              <AlertCircle className="size-4 shrink-0" />
+              {preview.error.message}
+            </p>
           )}
-        </div>
-      </section>
+
+        </aside>
+      </div>
     </div>
   )
 }

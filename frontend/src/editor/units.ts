@@ -59,13 +59,15 @@ export function fillPlaceholders(text: string, product: Product | undefined): st
   })
 }
 
-export const PLACEHOLDER_HELP = [
-  '{name}',
-  '{price_without_tariff|money}',
-  '{price_with_tariff|money}',
-  '{installment.monthly_payment|int}',
-  '{installment.months}',
-  '{tariff.minutes_to_other_networks}',
-  '{tariff.internet_gb}',
-  '{qr_data}',
+/** Product fields offered as one-click chips in the text editor. */
+export const PLACEHOLDER_HELP: { token: string; label: string }[] = [
+  { token: '{name}', label: 'Название' },
+  { token: '{price_without_tariff|money}', label: 'Цена' },
+  { token: '{price_with_tariff|money}', label: 'Цена с тарифом' },
+  { token: '{installment.monthly_payment|int}', label: 'Платёж в месяц' },
+  { token: '{installment.months}', label: 'Месяцев' },
+  { token: '{tariff.minutes_to_other_networks}', label: 'Минуты' },
+  { token: '{tariff.internet_gb}', label: 'Интернет, ГБ' },
+  { token: '{qr_data}', label: 'Ссылка QR' },
+  { token: '{id}', label: 'Артикул' },
 ]

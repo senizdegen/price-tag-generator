@@ -1,4 +1,5 @@
 import type Konva from 'konva'
+import QRCode from 'qrcode'
 import { useEffect, useRef, useState } from 'react'
 import { Ellipse, Group, Image as KImage, Layer, Line, Rect, Stage, Text, Transformer } from 'react-konva'
 import { api } from '../api'
@@ -13,6 +14,23 @@ interface Props {
   editable: boolean
   onSelect: (id: string | null) => void
   onChange: (id: string, patch: Partial<TemplateElement>) => void
+  onZoom?: (factor: number) => void
+}
+
+/** Konva lays text out when a node is created, with whatever font is loaded at that moment.
+ *  Wait for Noto Sans (both weights) so line breaks on the canvas match the PDF. */
+function useFontsReady(): boolean {
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    let alive = true
+    Promise.all([document.fonts.load('16px "Noto Sans"'), document.fonts.load('bold 16px "Noto Sans"')])
+      .catch(() => undefined)
+      .then(() => alive && setReady(true))
+    return () => {
+      alive = false
+    }
+  }, [])
+  return ready
 }
 
 function useHtmlImage(src: string | null): HTMLImageElement | undefined {
@@ -28,32 +46,33 @@ function useHtmlImage(src: string | null): HTMLImageElement | undefined {
 
 function AssetImage({ assetId, width, height }: { assetId: string; width: number; height: number }) {
   const image = useHtmlImage(assetId ? api.assetUrl(assetId) : null)
-  if (!image) return <Rect width={width} height={height} fill="#e5e7eb" dash={[4, 3]} stroke="#9ca3af" />
+  if (!image) return <Rect width={width} height={height} fill="#f1f5f9" dash={[4, 3]} stroke="#94a3b8" strokeWidth={1} />
   const ratio = Math.min(width / image.width, height / image.height)
   const w = image.width * ratio
   const h = image.height * ratio
   return <KImage image={image} x={(width - w) / 2} y={(height - h) / 2} width={w} height={h} />
 }
 
-/** QR placeholder: finder squares + a hatched body. The exact code is in the PNG preview. */
-function QrPlaceholder({ size, color, background }: { size: number; color: string; background: string | null }) {
-  const f = size * 0.28
-  const finder = (x: number, y: number) => (
-    <Group x={x} y={y}>
-      <Rect width={f} height={f} fill={color} />
-      <Rect x={f / 7} y={f / 7} width={(f * 5) / 7} height={(f * 5) / 7} fill={background ?? '#ffffff'} />
-      <Rect x={(f * 2) / 7} y={(f * 2) / 7} width={(f * 3) / 7} height={(f * 3) / 7} fill={color} />
-    </Group>
-  )
-  return (
-    <Group>
-      <Rect width={size} height={size} fill={background ?? '#ffffff'} />
-      <Rect x={f * 1.15} y={f * 1.15} width={size - f * 1.3} height={size - f * 1.3} fill={color} opacity={0.35} />
-      {finder(0, 0)}
-      {finder(size - f, 0)}
-      {finder(0, size - f)}
-    </Group>
-  )
+/** A real QR code for the current product's data (the PDF draws the same content as vectors). */
+function QrCode({ data, size, color, background }: { data: string; size: number; color: string; background: string | null }) {
+  const [src, setSrc] = useState<string | null>(null)
+  useEffect(() => {
+    let alive = true
+    QRCode.toDataURL(data || ' ', {
+      margin: 0,
+      width: 512,
+      errorCorrectionLevel: 'M',
+      color: { dark: color, light: background ?? '#00000000' },
+    })
+      .then((url) => alive && setSrc(url))
+      .catch(() => alive && setSrc(null))
+    return () => {
+      alive = false
+    }
+  }, [data, color, background])
+  const image = useHtmlImage(src)
+  if (!image) return <Rect width={size} height={size} fill={background ?? '#ffffff'} stroke="#cbd5e1" dash={[4, 3]} strokeWidth={1} />
+  return <KImage image={image} width={size} height={size} />
 }
 
 function Shape({ element: e, product, zoom, unit }: { element: TemplateElement; product?: Product; zoom: number; unit: TemplateDefinition['unit'] }) {
@@ -111,35 +130,46 @@ function Shape({ element: e, product, zoom, unit }: { element: TemplateElement; 
         />
       )
     case 'qr':
-      return <QrPlaceholder size={px(e.size)} color={e.color} background={e.background} />
+      return <QrCode data={fillPlaceholders(e.data, product)} size={px(e.size)} color={e.color} background={e.background} />
     case 'image':
       return <AssetImage assetId={e.asset_id} width={px(e.width)} height={px(e.height)} />
   }
 }
 
-export default function Canvas({ definition, product, zoom, selectedId, editable, onSelect, onChange }: Props) {
+export default function Canvas({ definition, product, zoom, selectedId, editable, onSelect, onChange, onZoom }: Props) {
   const { unit } = definition
   const width = toPx(definition.size.width, unit, zoom)
   const height = toPx(definition.size.height, unit, zoom)
+  const fontsReady = useFontsReady()
   const transformer = useRef<Konva.Transformer>(null)
-  const layer = useRef<Konva.Layer>(null)
   const selected = definition.elements.find((e) => e.id === selectedId)
   // Double-click on a text element edits its raw template text ({name}, …) right on the canvas.
   const [editingId, setEditingId] = useState<string | null>(null)
   const editing = definition.elements.find((e) => e.id === editingId)
 
-  // Konva draws text on a canvas: redraw once the web font has actually loaded.
+  // Ctrl/⌘ + wheel zooms the canvas. React wheel listeners are passive, so attach a native one.
+  const frame = useRef<HTMLDivElement>(null)
+  const zoomRef = useRef(onZoom)
+  zoomRef.current = onZoom
   useEffect(() => {
-    document.fonts.ready.then(() => layer.current?.batchDraw())
-  }, [])
+    const el = frame.current
+    if (!el) return
+    const onWheel = (ev: WheelEvent) => {
+      if (!zoomRef.current || !(ev.ctrlKey || ev.metaKey)) return
+      ev.preventDefault()
+      zoomRef.current(ev.deltaY < 0 ? 1.1 : 1 / 1.1)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [fontsReady])
 
   useEffect(() => {
     const tr = transformer.current
     if (!tr) return
-    const node = selectedId && editable ? tr.getStage()?.findOne(`#el-${selectedId}`) : undefined
+    const node = selectedId && editable && !editingId ? tr.getStage()?.findOne(`#el-${selectedId}`) : undefined
     tr.nodes(node ? [node] : [])
     tr.getLayer()?.batchDraw()
-  }, [selectedId, editable, definition])
+  }, [selectedId, editable, definition, editingId, fontsReady])
 
   function handleDragEnd(e: TemplateElement, node: Konva.Node) {
     const x = fromPx(node.x(), unit, zoom)
@@ -163,83 +193,83 @@ export default function Canvas({ definition, product, zoom, selectedId, editable
     else onChange(e.id, { x, y, width: round(Math.max(0.1, e.width * sx)), height: round(Math.max(0.1, e.height * sy)) })
   }
 
+  const setCursor = (ev: Konva.KonvaEventObject<MouseEvent>, cursor: string) => {
+    const container = ev.target.getStage()?.container()
+    if (container) container.style.cursor = cursor
+  }
+
+  if (!fontsReady) {
+    return <div className="animate-pulse rounded-sm bg-white/70" style={{ width, height }} />
+  }
+
   return (
-    <div className="relative">
-    <Stage
-      width={width}
-      height={height}
-      onMouseDown={(ev) => ev.target === ev.target.getStage() && onSelect(null)}
-      className="shadow-lg"
-    >
-      <Layer ref={layer} clipX={0} clipY={0} clipWidth={width} clipHeight={height}>
-        <Rect
-          width={width}
-          height={height}
-          fill={definition.background ?? '#ffffff'}
-          onMouseDown={() => onSelect(null)}
+    <div ref={frame} className="relative rounded-[2px] shadow-[0_0_0_1px_rgb(15_23_42/0.06),0_24px_48px_-20px_rgb(15_23_42/0.35)]">
+      <Stage width={width} height={height} onMouseDown={(ev) => ev.target === ev.target.getStage() && onSelect(null)}>
+        <Layer clipX={0} clipY={0} clipWidth={width} clipHeight={height}>
+          <Rect width={width} height={height} fill={definition.background ?? '#ffffff'} onMouseDown={() => onSelect(null)} />
+          {definition.elements.map((e) => (
+            <Group
+              key={e.id}
+              id={`el-${e.id}`}
+              x={toPx(e.x, unit, zoom)}
+              y={toPx(e.y, unit, zoom)}
+              draggable={editable}
+              opacity={e.id === editingId ? 0 : 1}
+              onMouseDown={() => onSelect(e.id)}
+              onTap={() => onSelect(e.id)}
+              onDblClick={() => editable && e.type === 'text' && setEditingId(e.id)}
+              onDblTap={() => editable && e.type === 'text' && setEditingId(e.id)}
+              onMouseEnter={(ev) => editable && setCursor(ev, 'move')}
+              onMouseLeave={(ev) => setCursor(ev, 'default')}
+              onDragStart={() => onSelect(e.id)}
+              onDragEnd={(ev) => handleDragEnd(e, ev.target)}
+              onTransformEnd={(ev) => handleTransformEnd(e, ev.target)}
+            >
+              <Shape element={e} product={product} zoom={zoom} unit={unit} />
+            </Group>
+          ))}
+        </Layer>
+        <Layer>
+          <Transformer
+            ref={transformer}
+            rotateEnabled={false}
+            keepRatio={selected?.type === 'qr'}
+            enabledAnchors={selected?.type === 'qr' ? ['top-left', 'top-right', 'bottom-left', 'bottom-right'] : undefined}
+            ignoreStroke
+            flipEnabled={false}
+            borderStroke="#7631c4"
+            borderStrokeWidth={1.5}
+            anchorStroke="#7631c4"
+            anchorFill="#ffffff"
+            anchorSize={8}
+            anchorCornerRadius={2}
+          />
+        </Layer>
+      </Stage>
+      {editing?.type === 'text' && (
+        <textarea
+          autoFocus
+          className="absolute resize-none rounded-[2px] bg-white p-0 shadow-[0_0_0_2px_#7631c4] outline-none"
+          style={{
+            left: toPx(editing.x, unit, zoom),
+            top: toPx(editing.y, unit, zoom),
+            width: toPx(editing.width, unit, zoom),
+            minHeight: toPx(editing.height, unit, zoom),
+            fontFamily: 'Noto Sans',
+            fontSize: ptToPx(editing.font_size, zoom),
+            fontWeight: editing.bold ? 700 : 400,
+            lineHeight: editing.line_height,
+            textAlign: editing.align,
+            color: editing.color,
+          }}
+          value={editing.text}
+          onChange={(ev) => onChange(editing.id, { text: ev.target.value })}
+          onBlur={() => setEditingId(null)}
+          onKeyDown={(ev) => {
+            if (ev.key === 'Escape' || (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey))) setEditingId(null)
+          }}
         />
-        {definition.elements.map((e) => (
-          <Group
-            key={e.id}
-            id={`el-${e.id}`}
-            x={toPx(e.x, unit, zoom)}
-            y={toPx(e.y, unit, zoom)}
-            draggable={editable}
-            opacity={e.id === editingId ? 0 : 1}
-            onMouseDown={() => onSelect(e.id)}
-            onTap={() => onSelect(e.id)}
-            onDblClick={() => editable && e.type === 'text' && setEditingId(e.id)}
-            onDblTap={() => editable && e.type === 'text' && setEditingId(e.id)}
-            onDragStart={() => onSelect(e.id)}
-            onDragEnd={(ev) => handleDragEnd(e, ev.target)}
-            onTransformEnd={(ev) => handleTransformEnd(e, ev.target)}
-          >
-            <Shape element={e} product={product} zoom={zoom} unit={unit} />
-          </Group>
-        ))}
-      </Layer>
-      <Layer>
-        <Transformer
-          ref={transformer}
-          rotateEnabled={false}
-          keepRatio={selected?.type === 'qr'}
-          enabledAnchors={
-            selected?.type === 'qr'
-              ? ['top-left', 'top-right', 'bottom-left', 'bottom-right']
-              : undefined
-          }
-          ignoreStroke
-          flipEnabled={false}
-          borderStroke="#7c3aed"
-          anchorStroke="#7c3aed"
-          anchorSize={7}
-        />
-      </Layer>
-    </Stage>
-    {editing?.type === 'text' && (
-      <textarea
-        autoFocus
-        className="absolute resize-none border border-violet-500 bg-white p-0 outline-none"
-        style={{
-          left: toPx(editing.x, unit, zoom),
-          top: toPx(editing.y, unit, zoom),
-          width: toPx(editing.width, unit, zoom),
-          minHeight: toPx(editing.height, unit, zoom),
-          fontFamily: 'Noto Sans',
-          fontSize: ptToPx(editing.font_size, zoom),
-          fontWeight: editing.bold ? 700 : 400,
-          lineHeight: editing.line_height,
-          textAlign: editing.align,
-          color: editing.color,
-        }}
-        value={editing.text}
-        onChange={(ev) => onChange(editing.id, { text: ev.target.value })}
-        onBlur={() => setEditingId(null)}
-        onKeyDown={(ev) => {
-          if (ev.key === 'Escape' || (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey))) setEditingId(null)
-        }}
-      />
-    )}
+      )}
     </div>
   )
 }
