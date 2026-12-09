@@ -78,3 +78,50 @@ async def session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
         finally:
             await session.close()
             await transaction.rollback()
+
+
+# --- HTTP clients ---------------------------------------------------------------------------
+
+from httpx import ASGITransport, AsyncClient  # noqa: E402
+
+
+@pytest.fixture
+async def seeded(session: AsyncSession) -> AsyncSession:
+    from app.seed import seed
+
+    await seed(session, get_settings())
+    return session
+
+
+@pytest.fixture
+async def client(seeded: AsyncSession) -> AsyncIterator[AsyncClient]:
+    from app.db import get_session
+    from app.main import app
+
+    async def override() -> AsyncIterator[AsyncSession]:
+        yield seeded
+
+    app.dependency_overrides[get_session] = override
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
+async def _login(client: AsyncClient, username: str, password: str) -> AsyncClient:
+    response = await client.post(
+        "/api/auth/login", json={"username": username, "password": password}
+    )
+    assert response.status_code == 200, response.text
+    return client
+
+
+@pytest.fixture
+async def editor_client(client: AsyncClient) -> AsyncClient:
+    s = get_settings()
+    return await _login(client, s.admin_username, s.admin_password)
+
+
+@pytest.fixture
+async def viewer_client(client: AsyncClient) -> AsyncClient:
+    s = get_settings()
+    return await _login(client, s.viewer_username, s.viewer_password)
