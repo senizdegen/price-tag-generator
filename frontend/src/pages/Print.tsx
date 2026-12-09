@@ -17,6 +17,8 @@ export default function Print() {
   const [copies, setCopies] = useState<Record<string, number>>({})
   const [page, setPage] = useState<PageSettings>({ margin: 5, gap: 0, cut_lines: true })
   const [pageNumber, setPageNumber] = useState(1)
+  const [search, setSearch] = useState('')
+  const [onlySelected, setOnlySelected] = useState(false)
 
   // Start with one copy of every product so the preview is useful right away.
   useEffect(() => {
@@ -24,6 +26,14 @@ export default function Print() {
       setCopies(Object.fromEntries(products.data.map((p) => [p.id, 1])))
     }
   }, [products.data, copies])
+
+  const selectedCount = Object.values(copies).filter((n) => n > 0).length
+  const query = search.trim().toLowerCase()
+  const visible = (products.data ?? []).filter(
+    (p) =>
+      (!onlySelected || (copies[p.id] ?? 0) > 0) &&
+      (!query || p.name.toLowerCase().includes(query) || p.id.toLowerCase().includes(query)),
+  )
 
   const request = useMemo<PrintRequest | null>(() => {
     const items = Object.entries(copies)
@@ -83,8 +93,28 @@ export default function Print() {
         </div>
 
         <div className="card overflow-hidden">
+          <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 p-2">
+            <input
+              className="input-sm min-w-48 flex-1"
+              placeholder="Поиск по названию или артикулу"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <label className="flex items-center gap-2 text-sm text-gray-600">
+              <input type="checkbox" checked={onlySelected} onChange={(e) => setOnlySelected(e.target.checked)} />
+              Только выбранные ({selectedCount})
+            </label>
+            <button
+              className="btn px-2 py-1 text-xs"
+              disabled={selectedCount === 0}
+              onClick={() => setCopies(Object.fromEntries((products.data ?? []).map((p) => [p.id, 0])))}
+            >
+              Сбросить
+            </button>
+          </div>
+          <div className="max-h-[28rem] overflow-auto">
           <table className="w-full text-sm">
-            <thead className="bg-gray-50 text-left text-xs text-gray-500">
+            <thead className="sticky top-0 bg-gray-50 text-left text-xs text-gray-500">
               <tr>
                 <th className="px-3 py-2">Товар</th>
                 <th className="px-3 py-2 text-right">Цена</th>
@@ -92,7 +122,14 @@ export default function Print() {
               </tr>
             </thead>
             <tbody>
-              {products.data?.map((p) => (
+              {visible.length === 0 && (
+                <tr>
+                  <td colSpan={3} className="px-3 py-6 text-center text-gray-400">
+                    {onlySelected && !query ? 'Ничего не выбрано' : 'Ничего не найдено'}
+                  </td>
+                </tr>
+              )}
+              {visible.map((p) => (
                 <tr key={p.id} className="border-t border-gray-100">
                   <td className="px-3 py-2">{p.name}</td>
                   <td className="px-3 py-2 text-right whitespace-nowrap text-gray-600">
@@ -116,6 +153,7 @@ export default function Print() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
 
         <div className="grid grid-cols-3 items-end gap-3">

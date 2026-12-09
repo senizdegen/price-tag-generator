@@ -185,6 +185,7 @@ export default function Canvas({ definition, product, zoom, selectedId, editable
             x={toPx(e.x, unit, zoom)}
             y={toPx(e.y, unit, zoom)}
             draggable={editable}
+            opacity={e.id === editingId ? 0 : 1}
             onMouseDown={() => onSelect(e.id)}
             onTap={() => onSelect(e.id)}
             onDblClick={() => editable && e.type === 'text' && setEditingId(e.id)}
