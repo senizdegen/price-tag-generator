@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     render_workers: int = 2
     products_json: Path = _default_products_json()
     seed_dir: Path = BACKEND_DIR / "seed_data"
+    # Built frontend to serve from the API (single-container deploys); None when nginx serves it.
+    static_dir: Path | None = None
 
     @field_validator("database_url")
     @classmethod

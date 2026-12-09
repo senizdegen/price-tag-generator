@@ -9,6 +9,7 @@ from app.config import get_settings
 from app.errors import ConflictError, NotFoundError
 from app.executor import shutdown_pool, start_pool
 from app.rendering.errors import RenderError
+from app.spa import mount_spa
 
 
 @asynccontextmanager
@@ -48,3 +49,8 @@ async def conflict_handler(_: Request, exc: ConflictError) -> JSONResponse:
 @app.get("/api/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+# Registered last: the catch-all route must not shadow any API route.
+if (static_dir := get_settings().static_dir) is not None:
+    mount_spa(app, static_dir)
