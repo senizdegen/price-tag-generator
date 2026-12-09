@@ -1,0 +1,8 @@
+# Railway service "web". Service settings: Root Directory = "/frontend".
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+healthcheckPath = "/"
+restartPolicyType = "ON_FAILURE"

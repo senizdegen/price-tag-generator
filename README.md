@@ -1,49 +1,187 @@
-### Задание для стажировки: конструктор ценников
+# Конструктор ценников
 
-Разработать на Python backend-сервис для создания ценников по настраиваемым шаблонам и формирования PDF для печати на листах **A4**. Примеры ценников находятся в папке `samples`.
+Сервис создаёт ценники по настраиваемым шаблонам и собирает PDF для печати на листах A4.
+Шаблоны хранятся как данные (JSON в Postgres), поэтому новый дизайн ценника добавляется без изменения кода:
+его можно загрузить файлом, создать через API или нарисовать в графическом редакторе.
 
-**Основные требования:**
+> Исходное задание: [zfazylz/price-tag-generator-winter-camp-2026](https://github.com/zfazylz/price-tag-generator-winter-camp-2026).
+> Образцы ценников лежат в [`samples/`](samples/), а по ним сделаны три шаблона-примера.
 
-- Загрузка и настройка произвольного количества шаблонов без изменения кода.
-- Настройка размера ценника в сантиметрах или миллиметрах, расположения текста, цены, характеристик и QR-кода.
-- Формирование PDF для любого количества товаров и экземпляров ценников с переносом на следующие листы.
-- Данные товаров можно хранить в JSON, моках или локальной БД. Добавление и редактирование товаров реализовывать необязательно.
-- В проекте должны быть Docker Compose, примеры данных и шаблонов, инструкция по запуску и тесты.
+## Что умеет
 
-**Пример данных товаров**
+| Требование | Как сделано |
+|---|---|
+| Произвольное количество шаблонов без изменения кода | Шаблон — это JSON-документ (DSL ниже). CRUD через API, импорт и экспорт JSON-файлом, графический редактор |
+| Размер в см или мм, расположение текста, цен, характеристик, QR | `unit: "mm" \| "cm"`, у каждого элемента свои координаты и размеры; плейсхолдеры `{price_with_tariff\|money}`, `{tariff.internet_gb}` и т. п. |
+| PDF для любого числа товаров и копий с переносом на следующие листы | Ценники раскладываются сеткой на A4; поля, отступы и линии реза настраиваются |
+| Хранение товаров | Postgres; при старте товары загружаются из `samples/products.json` |
+| Docker Compose, примеры, инструкция, тесты | `docker compose up`, 3 шаблона и иконки в `backend/seed_data/`, 70+ тестов pytest, CI |
+| **Бонус:** графический редактор | React + Konva: перетаскивание, изменение размера, слои, панель свойств, загрузка картинок |
+| **Бонус:** предпросмотр без скачивания | Превью ценника в редакторе и превью листа A4 на странице печати |
+| **Бонус:** деплой со входом | Вход по логину; роли editor и viewer; конфигурация для Railway |
 
-В файле [`samples/products.json`](samples/products.json) находится массив из трёх товаров по образцам ценников. Его можно использовать как источник данных для сервиса; допустимо выбрать и другой способ хранения.
+## Быстрый старт
 
-Пример одного товара:
+```bash
+cp .env.example .env        # необязательно: значения по умолчанию подходят для локального запуска
+docker compose up --build
+```
+
+- Приложение: http://localhost:8080
+- Документация API (Swagger): http://localhost:8080/api/docs
+- API напрямую: http://localhost:8001
+
+Демо-учётки (задаются в `.env`):
+
+| Логин | Пароль | Роль |
+|---|---|---|
+| `admin` | `admin` | editor: создаёт, редактирует и удаляет шаблоны |
+| `viewer` | `viewer` | viewer: смотрит шаблоны, делает превью и печатает |
+
+При первом запуске контейнер `api` сам применяет миграции Alembic и загружает примеры: 3 товара, 3 шаблона и иконки.
+
+## Архитектура
+
+```
+ Браузер ──▶ web (nginx)
+              ├─ /        → собранный React (SPA)
+              └─ /api/*   → api (FastAPI + uvicorn)
+                              ├─ async: роутеры → сервисы → SQLAlchemy → db (Postgres)
+                              └─ ProcessPoolExecutor: рендер PDF/PNG (reportlab + PyMuPDF)
+```
+
+| Контейнер | Что внутри |
+|---|---|
+| `web` | nginx отдаёт фронтенд и проксирует `/api`. Фронт и API живут на одном домене, поэтому cookie авторизации работает без CORS |
+| `api` | FastAPI, Python 3.13, uv. Слои: `api/` (HTTP) → `services/` (логика) → модели SQLAlchemy |
+| `db` | Postgres 17: товары, шаблоны (JSONB), картинки (bytea), пользователи |
+
+Ключевые решения:
+
+- **Рендер не блокирует event loop.** Генерация PDF нагружает CPU и держит GIL, поэтому `app/rendering` содержит
+  только чистые синхронные функции без БД и HTTP. API асинхронно загружает данные, а рендер запускает через
+  `run_in_executor` в пуле процессов (`app/executor.py`). Отдельная очередь (Redis или RabbitMQ) здесь избыточна:
+  лист из сотен ценников рендерится за секунды, и пользователь ждёт результат синхронно.
+  Если понадобится печать тысяч листов пачками, тот же `app/rendering` можно вынести в воркер очереди
+  без изменений в коде рендера.
+- **Превью = PDF.** Картинка превью растеризуется (PyMuPDF) из того же PDF, который уходит на печать,
+  поэтому превью и печать не расходятся. Холст редактора показывает приблизительный вид для перетаскивания,
+  а точный результат виден рядом.
+- **Валидация шаблона.** Pydantic проверяет структуру (discriminated union по `type`, цвета, размеры,
+  уникальные id, неизвестные поля запрещены). Дополнительно проверяется, что все плейсхолдеры существуют
+  и все картинки загружены. Опечатка вроде `{prise}` даёт 422 с именем поля, а не пустую цену на бумаге.
+- **Шрифт.** В образ встроен Noto Sans (OFL): в нём есть казахские буквы (қ ң ұ ү ө і ғ һ ә) и знак ₸.
+
+## Формат шаблона
 
 ```json
 {
-  "id": "samsung-galaxy-s25-fe-128-white",
-  "name": "Samsung Galaxy S25 FE 5G White, 128 GB",
-  "currency": "KZT",
-  "price_without_tariff": 414990,
-  "price_with_tariff": 414996,
-  "installment": {
-    "monthly_payment": 69166,
-    "months": 6
-  },
-  "tariff": {
-    "minutes_to_other_networks": 120,
-    "internet_gb": 30
-  },
-  "qr_data": "https://activ.kz/shop/shorturl/yvFZiX/"
+  "name": "Витрина 60×40",
+  "unit": "mm",
+  "size": { "width": 60, "height": 40 },
+  "background": "#FFFFFF",
+  "elements": [
+    { "id": "title", "type": "text", "x": 3, "y": 3, "width": 54, "height": 8,
+      "text": "{name}", "font_size": 9, "bold": true, "align": "center", "max_lines": 2 },
+    { "id": "price", "type": "text", "x": 3, "y": 14, "width": 30, "height": 10,
+      "text": "{price_with_tariff|money}", "font_size": 16, "bold": true, "color": "#882FCE" },
+    { "id": "qr", "type": "qr", "x": 38, "y": 14, "size": 20, "data": "{qr_data}" }
+  ]
 }
 ```
 
-- `id` — идентификатор товара; `name` — название для отображения на ценнике.
-- `currency` — код валюты; цены и ежемесячный платёж указаны в этой валюте.
-- `price_without_tariff` и `price_with_tariff` — цены без тарифа и с тарифом соответственно.
-- `installment.monthly_payment` — ежемесячный платёж по рассрочке, `installment.months` — её срок в месяцах.
-- `tariff.minutes_to_other_networks` — количество минут на другие сети, `tariff.internet_gb` — объём интернет-трафика в гигабайтах.
-- `qr_data` — ссылка для кодирования в QR-коде; ссылки взяты из QR-кодов на образцах ценников.
+- Координаты и размеры элементов задаются в `unit` (`mm` или `cm`), начало координат — левый верхний угол
+  ценника. `font_size`, `stroke_width` и `dash` задаются в пунктах (pt).
+- Порядок в `elements` определяет порядок слоёв. Всё, что выходит за границу ценника, обрезается.
 
-**Бонус:**
+| `type` | Поля (кроме `id`, `x`, `y`) |
+|---|---|
+| `text` | `width`, `height`, `text`, `font_size`, `bold`, `color`, `align` (left/center/right), `valign` (top/middle/bottom), `max_lines`, `line_height`. Перенос по словам; лишние строки обрезаются с «…» |
+| `rect` | `width`, `height`, `fill`, `stroke`, `stroke_width`, `radius`, `dash` |
+| `ellipse` | `width`, `height`, `fill`, `stroke`, `stroke_width` |
+| `line` | `x2`, `y2`, `stroke`, `stroke_width`, `dash` |
+| `qr` | `size`, `data` (по умолчанию `{qr_data}`), `color`, `background` |
+| `image` | `width`, `height`, `asset_id` (PNG или JPEG, загружаются через `/api/assets`) |
 
-- Графический редактор шаблонов с перетаскиванием элементов.
-- Предварительный просмотр без скачивания PDF.
-- Деплой сервиса с возможностью входа, создания и редактирования шаблонов.
+Плейсхолдеры — это пути в данных товара с необязательным форматтером:
+`{name}`, `{installment.months}`, `{tariff.internet_gb}`, `{price_without_tariff|money}` → `414 990 ₸`,
+`{installment.monthly_payment|int}` → `69 166`, `{name|upper}`. `{{` и `}}` выводят фигурные скобки.
+
+Примеры: [`backend/seed_data/templates/`](backend/seed_data/templates/). Шаблон `promo.json` задан в сантиметрах.
+
+## API (кратко)
+
+Полная схема доступна в Swagger: `/api/docs`.
+
+| Метод и путь | Назначение |
+|---|---|
+| `POST /api/auth/login` · `POST /api/auth/logout` · `GET /api/auth/me` | Вход (JWT в httpOnly cookie) |
+| `GET /api/products` | Товары |
+| `GET/POST /api/templates` · `GET/PUT/DELETE /api/templates/{id}` | Шаблоны (запись только для editor) |
+| `POST /api/templates/import` · `GET /api/templates/{id}/export` | Загрузка и выгрузка JSON-файлом |
+| `GET/POST /api/assets` · `GET /api/assets/{id}` | Картинки для шаблонов |
+| `POST /api/render/pdf` | PDF на A4: `{template_id, items: [{product_id, copies}], page: {margin, gap, cut_lines}}`; заголовок `X-Page-Count` |
+| `POST /api/render/page-preview` | PNG одного листа (`page_number`) |
+| `POST /api/render/preview` | PNG одного ценника из сохранённого шаблона или несохранённого черновика |
+
+Пример печати:
+
+```bash
+curl -c c.txt -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin"}' \
+  http://localhost:8080/api/auth/login
+curl -b c.txt http://localhost:8080/api/templates          # взять id шаблона
+curl -b c.txt -H 'Content-Type: application/json' -o tags.pdf \
+  -d '{"template_id":"<id>","items":[{"product_id":"samsung-galaxy-s25-fe-128-white","copies":12}]}' \
+  http://localhost:8080/api/render/pdf
+```
+
+## Разработка и тесты
+
+```bash
+docker compose up -d db            # Postgres; база pricetags_test создаётся автоматически
+cd backend
+uv sync
+uv run pytest                      # unit-тесты рендера и раскладки + API-тесты на реальном Postgres
+uv run ruff check . && uv run mypy app
+uv run uvicorn app.main:app --reload    # API на :8000 (нужен DATABASE_URL на localhost)
+
+cd ../frontend
+npm install
+VITE_API_PROXY=http://localhost:8000 npm run dev
+```
+
+Что покрыто тестами: перевод единиц, форматтеры и плейсхолдеры, валидация DSL, расчёт сетки и перенос на листы,
+рендер (число страниц, извлечение текста из PDF, в том числе казахского, обрезка длинных названий),
+все три шаблона-примера на всех товарах, авторизация и роли, CRUD и импорт/экспорт шаблонов, загрузка картинок,
+ошибки (ценник больше A4, 0 копий, неизвестный товар или плейсхолдер), а также то, что рендер не блокирует
+event loop. CI запускает ruff, mypy, pytest, сборку фронта и `docker compose build`.
+
+## Деплой на Railway
+
+1. Создайте проект и добавьте плагин **PostgreSQL**.
+2. Сервис **api** из этого репозитория:
+   - Settings → Root Directory: `/`, Config file: `/backend/railway.toml`.
+   - Переменные: `DATABASE_URL=${{Postgres.DATABASE_URL}}`, `PORT=8000`, `HOST=::`, `COOKIE_SECURE=true`,
+     `JWT_SECRET=<длинная случайная строка>`, `ADMIN_PASSWORD=…`, `VIEWER_PASSWORD=…`.
+3. Сервис **web** из этого же репозитория:
+   - Root Directory: `/frontend`.
+   - Переменная `API_UPSTREAM=http://${{api.RAILWAY_PRIVATE_DOMAIN}}:8000`.
+   - Settings → Networking → Generate Domain.
+4. Откройте домен `web` и войдите под editor-учёткой.
+
+Наружу открыт только `web`; `api` и Postgres доступны лишь по приватной сети Railway.
+
+## Структура
+
+```
+backend/
+  app/rendering/   DSL шаблона, плейсхолдеры, раскладка A4, отрисовка элементов, PDF, PNG-превью (без БД)
+  app/api/         HTTP-роутеры        app/services/  логика (валидация шаблонов, подготовка рендера)
+  app/executor.py  пул процессов       app/seed.py    загрузка примеров
+  alembic/         миграции            seed_data/     шаблоны-примеры и иконки
+  fonts/           Noto Sans (OFL)     tests/         pytest
+frontend/src/
+  pages/           Вход, Шаблоны, Печать, Редактор
+  editor/          Konva-холст, панели слоёв и свойств, точное превью
+docs/superpowers/  дизайн и план реализации
+```

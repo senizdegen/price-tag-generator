@@ -1,0 +1,11 @@
+# Railway service "api". Service settings: Root Directory = "/" (build needs samples/),
+# Config file path = "/backend/railway.toml".
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "backend/Dockerfile"
+watchPatterns = ["backend/**", "samples/**"]
+
+[deploy]
+healthcheckPath = "/api/health"
+healthcheckTimeout = 120
+restartPolicyType = "ON_FAILURE"
