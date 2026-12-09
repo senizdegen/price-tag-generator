@@ -5,7 +5,9 @@ from fastapi import Cookie, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session
-from app.models import User
+from app.domain import UserRecord
+from app.repositories import Repositories
+from app.repositories.postgres import postgres_repositories
 from app.security import decode_token
 
 COOKIE_NAME = "access_token"
@@ -13,28 +15,35 @@ COOKIE_NAME = "access_token"
 Session = Annotated[AsyncSession, Depends(get_session)]
 
 
+async def get_repositories(session: Session) -> Repositories:
+    """The one place that picks the storage backend; everything else sees only the interfaces."""
+    return postgres_repositories(session)
+
+
+Repos = Annotated[Repositories, Depends(get_repositories)]
+
+
 async def current_user(
-    session: Session,
+    repos: Repos,
     access_token: Annotated[str | None, Cookie(alias=COOKIE_NAME)] = None,
-) -> User:
+) -> UserRecord:
     unauthorized = HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
     if not access_token:
         raise unauthorized
     try:
-        payload = decode_token(access_token)
-        user = await session.get(User, int(payload["sub"]))
-    except (jwt.InvalidTokenError, KeyError, ValueError):
+        user = await repos.users.get(str(decode_token(access_token)["sub"]))
+    except (jwt.InvalidTokenError, KeyError):
         raise unauthorized from None
     if user is None:
         raise unauthorized
     return user
 
 
-async def require_editor(user: Annotated[User, Depends(current_user)]) -> User:
+async def require_editor(user: Annotated[UserRecord, Depends(current_user)]) -> UserRecord:
     if user.role != "editor":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Editor role required")
     return user
 
 
-CurrentUser = Annotated[User, Depends(current_user)]
-Editor = Annotated[User, Depends(require_editor)]
+CurrentUser = Annotated[UserRecord, Depends(current_user)]
+Editor = Annotated[UserRecord, Depends(require_editor)]

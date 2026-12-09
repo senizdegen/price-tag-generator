@@ -20,7 +20,7 @@ def verify_password(password: str, password_hash: str) -> bool:
     return _hasher.verify(password, password_hash)
 
 
-def create_token(user_id: int, role: str) -> str:
+def create_token(user_id: str, role: str) -> str:
     settings = get_settings()
     payload = {
         "sub": str(user_id),

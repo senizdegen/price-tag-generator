@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models import Asset, Product, Template, User
+from app.repositories.postgres import postgres_repositories
 from app.security import verify_password
 from app.seed import seed
 
@@ -17,8 +18,8 @@ def test_product_render_dict(samsung: dict[str, Any]) -> None:
 @pytest.mark.db
 async def test_seed_idempotent(session: AsyncSession) -> None:
     settings = get_settings()
-    await seed(session, settings)
-    await seed(session, settings)
+    await seed(postgres_repositories(session), settings)
+    await seed(postgres_repositories(session), settings)
 
     async def count(model: Any) -> int:
         return int(await session.scalar(select(func.count()).select_from(model)) or 0)
@@ -36,9 +37,9 @@ async def test_seed_idempotent(session: AsyncSession) -> None:
 @pytest.mark.db
 async def test_seed_applies_changed_admin_password(session: AsyncSession) -> None:
     settings = get_settings()
-    await seed(session, settings)
+    await seed(postgres_repositories(session), settings)
     changed = settings.model_copy(update={"admin_password": "n3w-Strong-pass"})
-    await seed(session, changed)
+    await seed(postgres_repositories(session), changed)
 
     admin = await session.scalar(select(User).where(User.username == settings.admin_username))
     assert admin is not None

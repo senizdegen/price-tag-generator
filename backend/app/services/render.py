@@ -1,45 +1,38 @@
-"""Loads everything a render needs from the database (async), then renders in the process pool."""
+"""Loads everything a render needs through the repositories (async), then renders in the process pool."""
 
 import math
 import uuid
 from typing import Any
 
-from fastapi import HTTPException, status
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-
+from app.errors import NotFoundError
 from app.executor import run_cpu
-from app.models import Asset, Product, Template
 from app.rendering import pdf, preview
 from app.rendering.dsl import PageSettings
 from app.rendering.layout import grid
 from app.rendering.pdf import parse_template
 from app.rendering.units import to_mm
+from app.repositories import Repositories
 from app.schemas import PagePreviewRequest, PrintItem, PrintRequest, TagPreviewRequest
 
 
-async def load_definition(session: AsyncSession, template_id: uuid.UUID) -> dict[str, Any]:
-    template = await session.get(Template, template_id)
+async def load_definition(repos: Repositories, template_id: uuid.UUID) -> dict[str, Any]:
+    template = await repos.templates.get(template_id)
     if template is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Template {template_id} not found")
+        raise NotFoundError(f"Template {template_id} not found")
     return template.definition
 
 
-async def _load_products(session: AsyncSession, ids: set[str]) -> dict[str, dict[str, Any]]:
-    rows = (await session.scalars(select(Product).where(Product.id.in_(ids)))).all()
-    found = {p.id: p.to_render_dict() for p in rows}
+async def _load_products(repos: Repositories, ids: set[str]) -> dict[str, dict[str, Any]]:
+    found = await repos.products.get_many(ids)
     missing = sorted(ids - found.keys())
     if missing:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Product(s) not found: {', '.join(missing)}")
+        raise NotFoundError(f"Product(s) not found: {', '.join(missing)}")
     return found
 
 
-async def _load_assets(session: AsyncSession, definition: dict[str, Any]) -> dict[str, bytes]:
+async def _load_assets(repos: Repositories, definition: dict[str, Any]) -> dict[str, bytes]:
     wanted = parse_template(definition).asset_ids()
-    if not wanted:
-        return {}
-    rows = (await session.execute(select(Asset.id, Asset.data).where(Asset.id.in_(wanted)))).all()
-    return {asset_id: data for asset_id, data in rows}
+    return await repos.assets.data_for(wanted) if wanted else {}
 
 
 def page_count(definition: dict[str, Any], items: list[PrintItem], page: PageSettings) -> int:
@@ -52,24 +45,24 @@ def page_count(definition: dict[str, Any], items: list[PrintItem], page: PageSet
 
 
 async def _prepare(
-    session: AsyncSession, request: PrintRequest
+    repos: Repositories, request: PrintRequest
 ) -> tuple[dict[str, Any], list[tuple[dict[str, Any], int]], dict[str, bytes], int]:
-    definition = await load_definition(session, request.template_id)
+    definition = await load_definition(repos, request.template_id)
     pages = page_count(definition, request.items, request.page)
-    products = await _load_products(session, {item.product_id for item in request.items})
+    products = await _load_products(repos, {item.product_id for item in request.items})
     items = [(products[item.product_id], item.copies) for item in request.items]
-    assets = await _load_assets(session, definition)
+    assets = await _load_assets(repos, definition)
     return definition, items, assets, pages
 
 
-async def render_pdf(session: AsyncSession, request: PrintRequest) -> tuple[bytes, int]:
-    definition, items, assets, pages = await _prepare(session, request)
+async def render_pdf(repos: Repositories, request: PrintRequest) -> tuple[bytes, int]:
+    definition, items, assets, pages = await _prepare(repos, request)
     page = request.page.model_dump()
     return await run_cpu(pdf.render_pdf, definition, items, page, assets), pages
 
 
-async def preview_page(session: AsyncSession, request: PagePreviewRequest) -> tuple[bytes, int]:
-    definition, items, assets, pages = await _prepare(session, request)
+async def preview_page(repos: Repositories, request: PagePreviewRequest) -> tuple[bytes, int]:
+    definition, items, assets, pages = await _prepare(repos, request)
     page = request.page.model_dump()
     png = await run_cpu(
         preview.render_page_png, definition, items, page, assets, request.page_number, request.dpi
@@ -77,14 +70,14 @@ async def preview_page(session: AsyncSession, request: PagePreviewRequest) -> tu
     return png, pages
 
 
-async def preview_tag(session: AsyncSession, request: TagPreviewRequest) -> bytes:
+async def preview_tag(repos: Repositories, request: TagPreviewRequest) -> bytes:
     if request.template is not None:
         definition = request.template
     else:
         assert request.template_id is not None
-        definition = await load_definition(session, request.template_id)
-    products = await _load_products(session, {request.product_id})
-    assets = await _load_assets(session, definition)
+        definition = await load_definition(repos, request.template_id)
+    products = await _load_products(repos, {request.product_id})
+    assets = await _load_assets(repos, definition)
     return await run_cpu(
         preview.render_tag_png, definition, products[request.product_id], assets, request.dpi
     )

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Response
 
-from app.deps import CurrentUser, Session
+from app.deps import CurrentUser, Repos
 from app.schemas import PagePreviewRequest, PrintRequest, TagPreviewRequest
 from app.services import render
 
@@ -10,9 +10,9 @@ PAGE_COUNT_HEADER = "X-Page-Count"
 
 
 @router.post("/pdf", response_class=Response)
-async def render_pdf(body: PrintRequest, session: Session, _: CurrentUser) -> Response:
+async def render_pdf(body: PrintRequest, repos: Repos, _: CurrentUser) -> Response:
     """Printable A4 PDF: every product × copies, laid out in a grid, flowing onto more sheets."""
-    pdf, pages = await render.render_pdf(session, body)
+    pdf, pages = await render.render_pdf(repos, body)
     return Response(
         pdf,
         media_type="application/pdf",
@@ -24,13 +24,13 @@ async def render_pdf(body: PrintRequest, session: Session, _: CurrentUser) -> Re
 
 
 @router.post("/page-preview", response_class=Response)
-async def page_preview(body: PagePreviewRequest, session: Session, _: CurrentUser) -> Response:
+async def page_preview(body: PagePreviewRequest, repos: Repos, _: CurrentUser) -> Response:
     """PNG of one A4 sheet of the print job — preview without downloading the PDF."""
-    png, pages = await render.preview_page(session, body)
+    png, pages = await render.preview_page(repos, body)
     return Response(png, media_type="image/png", headers={PAGE_COUNT_HEADER: str(pages)})
 
 
 @router.post("/preview", response_class=Response)
-async def tag_preview(body: TagPreviewRequest, session: Session, _: CurrentUser) -> Response:
+async def tag_preview(body: TagPreviewRequest, repos: Repos, _: CurrentUser) -> Response:
     """PNG of a single tag, from a saved template or an unsaved draft (used by the editor)."""
-    return Response(await render.preview_tag(session, body), media_type="image/png")
+    return Response(await render.preview_tag(repos, body), media_type="image/png")

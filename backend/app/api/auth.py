@@ -1,9 +1,7 @@
 from fastapi import APIRouter, HTTPException, Response, status
-from sqlalchemy import select
 
 from app.config import get_settings
-from app.deps import COOKIE_NAME, CurrentUser, Session
-from app.models import User
+from app.deps import COOKIE_NAME, CurrentUser, Repos
 from app.schemas import LoginIn, UserOut
 from app.security import create_token, verify_password
 
@@ -11,8 +9,8 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 @router.post("/login")
-async def login(body: LoginIn, response: Response, session: Session) -> UserOut:
-    user = await session.scalar(select(User).where(User.username == body.username))
+async def login(body: LoginIn, response: Response, repos: Repos) -> UserOut:
+    user = await repos.users.get_by_username(body.username)
     if user is None or not verify_password(body.password, user.password_hash):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid username or password")
     settings = get_settings()

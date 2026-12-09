@@ -53,11 +53,19 @@ docker compose up --build
 | Контейнер | Что внутри |
 |---|---|
 | `web` | nginx отдаёт фронтенд и проксирует `/api`. Фронт и API живут на одном домене, поэтому cookie авторизации работает без CORS |
-| `api` | FastAPI, Python 3.13, uv. Слои: `api/` (HTTP) → `services/` (логика) → модели SQLAlchemy |
+| `api` | FastAPI, Python 3.13, uv. Слои: `api/` (HTTP) → `services/` (логика) → `repositories/` (интерфейсы хранилища) → Postgres |
 | `db` | Postgres 17: товары, шаблоны (JSONB), картинки (bytea), пользователи |
 
 Ключевые решения:
 
+- **Слой репозиториев за интерфейсами.** `app/repositories/__init__.py` описывает интерфейсы
+  (`typing.Protocol`): `ProductRepository`, `TemplateRepository`, `AssetRepository`, `UserRepository`.
+  Сервисы и роутеры работают только с ними и с доменными объектами из `app/domain.py`.
+  SQLAlchemy импортируется лишь в `repositories/postgres.py`, `models.py`, `db.py` и в точке сборки `deps.get_repositories`.
+  Вторая реализация, `repositories/memory.py`, проходит тот же контрактный тест (`tests/repositories/test_contract.py`).
+  Это доказывает, что выше слоя репозиториев нет зависимости от Postgres.
+  Чтобы перейти на MongoDB, достаточно написать `repositories/mongo.py`, который проходит этот контракт, и поменять одну строку в `deps.py`.
+  Сервисы, роутеры и рендер при этом не меняются.
 - **Рендер не блокирует event loop.** Генерация PDF нагружает CPU и держит GIL, поэтому `app/rendering` содержит
   только чистые синхронные функции без БД и HTTP. API асинхронно загружает данные, а рендер запускает через
   `run_in_executor` в пуле процессов (`app/executor.py`). Отдельная очередь (Redis или RabbitMQ) здесь избыточна:
@@ -181,6 +189,7 @@ event loop. CI запускает ruff, mypy, pytest, сборку фронта 
 backend/
   app/rendering/   DSL шаблона, плейсхолдеры, раскладка A4, отрисовка элементов, PDF, PNG-превью (без БД)
   app/api/         HTTP-роутеры        app/services/  логика (валидация шаблонов, подготовка рендера)
+  app/repositories/ интерфейсы + postgres.py / memory.py   app/domain.py  доменные объекты
   app/executor.py  пул процессов       app/seed.py    загрузка примеров
   alembic/         миграции            seed_data/     шаблоны-примеры и иконки
   fonts/           Noto Sans (OFL)     tests/         pytest

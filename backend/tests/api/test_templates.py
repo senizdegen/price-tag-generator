@@ -105,3 +105,11 @@ async def test_export_seeded(viewer_client: AsyncClient) -> None:
     tid = await template_id(viewer_client, "Мини")
     exported = (await viewer_client.get(f"/api/templates/{tid}/export")).json()
     assert exported["name"].startswith("Мини") and exported["size"]["width"] == 25.4
+
+
+async def test_import_rejects_too_long_name(editor_client: AsyncClient) -> None:
+    body = json.dumps({"name": "x" * 201, "unit": "mm", "size": {"width": 10, "height": 10}, "elements": []})
+    files = {"file": ("t.json", body.encode(), "application/json")}
+    response = await editor_client.post("/api/templates/import", files=files)
+    assert response.status_code == 422
+    assert "longer than 200" in response.json()["detail"]

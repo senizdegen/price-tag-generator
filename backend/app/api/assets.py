@@ -3,10 +3,10 @@ import uuid
 from pathlib import PurePath
 
 from fastapi import APIRouter, HTTPException, Response, UploadFile, status
-from sqlalchemy import select
 
-from app.deps import CurrentUser, Editor, Session
-from app.models import Asset
+from app.deps import CurrentUser, Editor, Repos
+from app.domain import AssetInfo
+from app.errors import NotFoundError
 from app.schemas import AssetOut
 
 router = APIRouter(prefix="/api/assets", tags=["assets"])
@@ -25,25 +25,25 @@ def _slug(filename: str) -> str:
 
 
 @router.get("")
-async def list_assets(session: Session, _: CurrentUser) -> list[AssetOut]:
-    rows = (await session.scalars(select(Asset).order_by(Asset.name))).all()
-    return [AssetOut.model_validate(a) for a in rows]
+async def list_assets(repos: Repos, _: CurrentUser) -> list[AssetOut]:
+    return [AssetOut.model_validate(a) for a in await repos.assets.all()]
 
 
 @router.get("/{asset_id}")
-async def get_asset(asset_id: str, session: Session, _: CurrentUser) -> Response:
-    asset = await session.get(Asset, asset_id)
-    if asset is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Asset '{asset_id}' not found")
+async def get_asset(asset_id: str, repos: Repos, _: CurrentUser) -> Response:
+    found = await repos.assets.get(asset_id)
+    if found is None:
+        raise NotFoundError(f"Asset '{asset_id}' not found")
+    info, data = found
     return Response(
-        asset.data,
-        media_type=asset.content_type,
+        data,
+        media_type=info.content_type,
         headers={"Cache-Control": "private, max-age=3600"},
     )
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-async def upload_asset(file: UploadFile, session: Session, _: Editor) -> AssetOut:
+async def upload_asset(file: UploadFile, repos: Repos, _: Editor) -> AssetOut:
     """PNG or JPEG, up to 2 MB. The type is checked by file signature, not by extension."""
     data = await file.read(MAX_ASSET_BYTES + 1)
     if len(data) > MAX_ASSET_BYTES:
@@ -52,7 +52,6 @@ async def upload_asset(file: UploadFile, session: Session, _: Editor) -> AssetOu
     if content_type is None:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Only PNG and JPEG are supported")
     filename = file.filename or "asset"
-    asset = Asset(id=_slug(filename), name=filename, content_type=content_type, data=data)
-    session.add(asset)
-    await session.commit()
-    return AssetOut.model_validate(asset)
+    info = AssetInfo(id=_slug(filename), name=filename, content_type=content_type)
+    await repos.assets.add(info, data)
+    return AssetOut.model_validate(info)

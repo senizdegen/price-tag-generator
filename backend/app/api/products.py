@@ -1,22 +1,20 @@
-from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter
 
-from app.deps import CurrentUser, Session
-from app.models import Product
+from app.deps import CurrentUser, Repos
+from app.errors import NotFoundError
 from app.schemas import ProductOut
 
 router = APIRouter(prefix="/api/products", tags=["products"])
 
 
 @router.get("")
-async def list_products(session: Session, _: CurrentUser) -> list[ProductOut]:
-    rows = (await session.scalars(select(Product).order_by(Product.name))).all()
-    return [ProductOut.model_validate(p.to_render_dict()) for p in rows]
+async def list_products(repos: Repos, _: CurrentUser) -> list[ProductOut]:
+    return [ProductOut.model_validate(p) for p in await repos.products.all()]
 
 
 @router.get("/{product_id}")
-async def get_product(product_id: str, session: Session, _: CurrentUser) -> ProductOut:
-    product = await session.get(Product, product_id)
+async def get_product(product_id: str, repos: Repos, _: CurrentUser) -> ProductOut:
+    product = await repos.products.get(product_id)
     if product is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Product '{product_id}' not found")
-    return ProductOut.model_validate(product.to_render_dict())
+        raise NotFoundError(f"Product '{product_id}' not found")
+    return ProductOut.model_validate(product)

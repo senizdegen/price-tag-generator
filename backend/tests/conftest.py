@@ -83,9 +83,10 @@ from httpx import ASGITransport, AsyncClient  # noqa: E402
 
 @pytest.fixture
 async def seeded(session: AsyncSession) -> AsyncSession:
+    from app.repositories.postgres import postgres_repositories
     from app.seed import seed
 
-    await seed(session, get_settings())
+    await seed(postgres_repositories(session), get_settings())
     return session
 
 
