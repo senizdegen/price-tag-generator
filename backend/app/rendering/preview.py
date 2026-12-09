@@ -5,7 +5,7 @@ from typing import Any
 import pymupdf
 
 from app.rendering.errors import RenderError
-from app.rendering.pdf import Item, render_pdf, render_tag_pdf
+from app.rendering.pdf import Item, render_sheet_pdf, render_tag_pdf
 
 
 def _rasterize(pdf: bytes, page_number: int, dpi: int) -> bytes:
@@ -30,5 +30,4 @@ def render_page_png(
     page_number: int = 1,
     dpi: int = 100,
 ) -> bytes:
-    pdf = render_pdf(definition, items, page, assets)
-    return _rasterize(pdf, page_number, dpi)
+    return _rasterize(render_sheet_pdf(definition, items, page, assets, page_number), 1, dpi)

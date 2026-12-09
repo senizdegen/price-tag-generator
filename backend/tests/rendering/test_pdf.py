@@ -139,3 +139,42 @@ def test_fonts_cover_glyphs() -> None:
         face = TTFont("probe", str(path)).face
         missing = [c for c in "қңұүөіғһәҚҢҰҮӨІҒҺӘ₸…" if ord(c) not in face.charToGlyph]
         assert missing == []
+
+
+def test_page_preview_draws_only_requested_page(
+    samsung: dict[str, Any], airpods: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import app.rendering.pdf as pdf_module
+
+    drawn: list[str] = []
+    real_draw_tag = pdf_module.draw_tag
+
+    def counting_draw_tag(c: Any, template: Any, product: dict[str, Any], *rest: Any) -> None:
+        drawn.append(product["id"])
+        real_draw_tag(c, template, product, *rest)
+
+    monkeypatch.setattr(pdf_module, "draw_tag", counting_draw_tag)
+    # 60×80 mm → 9 tags per sheet; 500 copies = 56 sheets, but only sheet 2 must be drawn.
+    png = render_page_png(tpl(text_el("{name}")), [(samsung, 10), (airpods, 490)], PAGE, {}, page_number=2)
+    assert png.startswith(b"\x89PNG")
+    assert len(drawn) == 9
+    assert drawn[0] == samsung["id"] and drawn[1] == airpods["id"]
+
+
+def test_page_preview_out_of_range_names_page_count(samsung: dict[str, Any]) -> None:
+    with pytest.raises(RenderError, match="has 1"):
+        render_page_png(tpl(QR), [(samsung, 2)], PAGE, {}, page_number=3)
+
+
+def test_identical_qr_codes_are_encoded_once(samsung: dict[str, Any]) -> None:
+    from app.rendering.elements import qr_drawing
+
+    qr_drawing.cache_clear()
+    render_pdf(tpl(QR), [(samsung, 20)], PAGE, {})
+    assert qr_drawing.cache_info().misses == 1
+
+
+def test_repeated_qr_is_embedded_once(samsung: dict[str, Any]) -> None:
+    one = render_pdf(tpl(QR), [(samsung, 1)], PAGE, {})
+    many = render_pdf(tpl(QR), [(samsung, 9)], PAGE, {})  # same sheet, same QR 9 times
+    assert len(many) < len(one) * 1.5

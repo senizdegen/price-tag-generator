@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings, get_settings
 from app.db import SessionLocal
 from app.models import Asset, Product, Template, User
-from app.security import hash_password
+from app.security import hash_password, verify_password
 
 log = logging.getLogger("seed")
 
@@ -36,8 +36,12 @@ async def seed(session: AsyncSession, settings: Settings) -> None:
         (settings.admin_username, settings.admin_password, "editor"),
         (settings.viewer_username, settings.viewer_password, "viewer"),
     ):
-        if not await session.scalar(select(exists().where(User.username == username))):
+        # The env is the source of truth for the demo accounts: a changed password is applied.
+        user = await session.scalar(select(User).where(User.username == username))
+        if user is None:
             session.add(User(username=username, password_hash=hash_password(password), role=role))
+        elif not verify_password(password, user.password_hash):
+            user.password_hash = hash_password(password)
 
     await session.commit()
     log.info("seed complete: %d products", len(products))

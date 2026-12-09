@@ -31,3 +31,15 @@ async def test_seed_idempotent(session: AsyncSession) -> None:
     admin = await session.scalar(select(User).where(User.username == settings.admin_username))
     assert admin is not None and admin.role == "editor"
     assert verify_password(settings.admin_password, admin.password_hash)
+
+
+@pytest.mark.db
+async def test_seed_applies_changed_admin_password(session: AsyncSession) -> None:
+    settings = get_settings()
+    await seed(session, settings)
+    changed = settings.model_copy(update={"admin_password": "n3w-Strong-pass"})
+    await seed(session, changed)
+
+    admin = await session.scalar(select(User).where(User.username == settings.admin_username))
+    assert admin is not None
+    assert verify_password("n3w-Strong-pass", admin.password_hash)

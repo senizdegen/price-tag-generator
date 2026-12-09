@@ -1,7 +1,8 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Self
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -18,11 +19,14 @@ def _default_products_json() -> Path:
     return BACKEND_DIR / "samples" / "products.json"
 
 
+DEV_JWT_SECRET = "dev-secret-change-me-please-32-bytes-min"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/pricetags"
-    jwt_secret: str = "dev-secret-change-me-please-32-bytes-min"
+    jwt_secret: str = DEV_JWT_SECRET
     jwt_ttl_minutes: int = 720
     cookie_secure: bool = False
 
@@ -43,6 +47,14 @@ class Settings(BaseSettings):
             if value.startswith(prefix):
                 return "postgresql+asyncpg://" + value[len(prefix) :]
         return value
+
+    @model_validator(mode="after")
+    def _strong_secret_in_production(self) -> Self:
+        # COOKIE_SECURE=true means we are behind HTTPS, i.e. deployed: never run with the dev key,
+        # otherwise anyone could mint an editor token.
+        if self.cookie_secure and (self.jwt_secret == DEV_JWT_SECRET or len(self.jwt_secret) < 32):
+            raise ValueError("Set JWT_SECRET to a random string of at least 32 characters")
+        return self
 
 
 @lru_cache

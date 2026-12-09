@@ -1,5 +1,7 @@
 """Draws one price tag onto a reportlab canvas."""
 
+import hashlib
+from functools import lru_cache
 from io import BytesIO
 from typing import Any
 
@@ -147,11 +149,29 @@ def _draw_qr(c: Canvas, frame: _Frame, e: QrElement, product: dict[str, Any]) ->
     if e.background:
         c.setFillColor(HexColor(e.background))
         c.rect(x, y, size, size, stroke=0, fill=1)
-    widget = QrCodeWidget(data, barBorder=0, barFillColor=HexColor(e.color))
+    # Each distinct QR is drawn once into a PDF form (XObject) and then reused, so 1000 copies
+    # of a product cost one QR in file size and render time.
+    form = f"qr-{hashlib.sha1(f'{data}|{e.color}|{size:.3f}'.encode()).hexdigest()[:16]}"
+    defined: set[str] = c.__dict__.setdefault("_qr_forms", set())
+    if form not in defined:
+        c.beginForm(form, lowerx=0, lowery=0, upperx=size, uppery=size)
+        renderPDF.draw(qr_drawing(data, e.color, size), c, 0, 0)
+        c.endForm()
+        defined.add(form)
+    c.saveState()
+    c.translate(x, y)
+    c.doForm(form)
+    c.restoreState()
+
+
+@lru_cache(maxsize=512)
+def qr_drawing(data: str, color: str, size: float) -> Drawing:
+    """QR encoding is the most expensive step; copies of the same product reuse the drawing."""
+    widget = QrCodeWidget(data, barBorder=0, barFillColor=HexColor(color))
     x0, y0, x1, y1 = widget.getBounds()
     drawing = Drawing(size, size, transform=[size / (x1 - x0), 0, 0, size / (y1 - y0), 0, 0])
     drawing.add(widget)
-    renderPDF.draw(drawing, c, x, y)
+    return drawing
 
 
 def _draw_image(c: Canvas, frame: _Frame, e: ImageElement, assets: dict[str, bytes]) -> None:
