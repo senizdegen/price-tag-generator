@@ -23,11 +23,7 @@ async def seed(session: AsyncSession, settings: Settings) -> None:
 
     for path in sorted((settings.seed_dir / "assets").glob("*.png")):
         if await session.get(Asset, path.stem) is None:
-            session.add(
-                Asset(
-                    id=path.stem, name=path.stem, content_type="image/png", data=path.read_bytes()
-                )
-            )
+            session.add(Asset(id=path.stem, name=path.stem, content_type="image/png", data=path.read_bytes()))
 
     # Sample templates are added only into an empty library, so templates a user deleted
     # do not come back on the next restart.

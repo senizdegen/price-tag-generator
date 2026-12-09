@@ -83,9 +83,7 @@ def render_pdf(
     return buffer.getvalue()
 
 
-def render_tag_pdf(
-    definition: dict[str, Any], product: dict[str, Any], assets: dict[str, bytes]
-) -> bytes:
+def render_tag_pdf(definition: dict[str, Any], product: dict[str, Any], assets: dict[str, bytes]) -> bytes:
     """A single tag on a page of exactly the tag's size (used for previews)."""
     template = parse_template(definition)
     width = mm_to_pt(to_mm(template.size.width, template.unit))

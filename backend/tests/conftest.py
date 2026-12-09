@@ -8,9 +8,7 @@ from app.config import get_settings
 
 @pytest.fixture(scope="session")
 def products() -> list[dict[str, Any]]:
-    data: list[dict[str, Any]] = json.loads(
-        get_settings().products_json.read_text(encoding="utf-8")
-    )
+    data: list[dict[str, Any]] = json.loads(get_settings().products_json.read_text(encoding="utf-8"))
     return data
 
 
@@ -70,9 +68,7 @@ async def session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
     """Each test runs inside a transaction that is rolled back afterwards."""
     async with engine.connect() as conn:
         transaction = await conn.begin()
-        session = AsyncSession(
-            bind=conn, expire_on_commit=False, join_transaction_mode="create_savepoint"
-        )
+        session = AsyncSession(bind=conn, expire_on_commit=False, join_transaction_mode="create_savepoint")
         try:
             yield session
         finally:
@@ -108,9 +104,7 @@ async def client(seeded: AsyncSession) -> AsyncIterator[AsyncClient]:
 
 
 async def _login(client: AsyncClient, username: str, password: str) -> AsyncClient:
-    response = await client.post(
-        "/api/auth/login", json={"username": username, "password": password}
-    )
+    response = await client.post("/api/auth/login", json={"username": username, "password": password})
     assert response.status_code == 200, response.text
     return client
 
@@ -125,3 +119,9 @@ async def editor_client(client: AsyncClient) -> AsyncClient:
 async def viewer_client(client: AsyncClient) -> AsyncClient:
     s = get_settings()
     return await _login(client, s.viewer_username, s.viewer_password)
+
+
+async def template_id(client: AsyncClient, prefix: str) -> str:
+    """Id of a seeded template whose name starts with `prefix`."""
+    templates = (await client.get("/api/templates")).json()
+    return next(t["id"] for t in templates if t["name"].startswith(prefix))
