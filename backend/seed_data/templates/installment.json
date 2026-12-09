@@ -1,0 +1,129 @@
+{
+  "name": "Рассрочка и тариф 85×68 мм",
+  "unit": "mm",
+  "size": { "width": 85.2, "height": 67.8 },
+  "background": "#FFFFFF",
+  "elements": [
+    {
+      "id": "title", "type": "text", "x": 2, "y": 0.9, "width": 81.2, "height": 3.6,
+      "text": "{name}", "font_size": 7, "color": "#151515", "align": "center", "max_lines": 1
+    },
+    {
+      "id": "banner", "type": "rect", "x": 19.4, "y": 5.5, "width": 46.3, "height": 10,
+      "fill": "#882FCE", "radius": 1
+    },
+    {
+      "id": "monthly", "type": "text", "x": 19.9, "y": 5.5, "width": 36.6, "height": 10,
+      "text": "{installment.monthly_payment|int} x {installment.months}",
+      "font_size": 16, "bold": true, "color": "#FFFFFF", "align": "right", "valign": "middle",
+      "max_lines": 1
+    },
+    {
+      "id": "monthly-unit", "type": "text", "x": 56.9, "y": 7.3, "width": 8.5, "height": 6.4,
+      "text": "ай\nмес", "font_size": 6.2, "bold": true, "color": "#FFFFFF", "line_height": 1.0
+    },
+
+    {
+      "id": "tariff-card", "type": "rect", "x": 4.4, "y": 32, "width": 46.5, "height": 12.9,
+      "fill": "#FFFFFF", "stroke": "#DFDFDF", "stroke_width": 0.7, "radius": 1.5
+    },
+    { "id": "icon-phone", "type": "image", "x": 5.6, "y": 33.6, "width": 3.4, "height": 3.4, "asset_id": "icon-phone" },
+    {
+      "id": "minutes", "type": "text", "x": 9.9, "y": 32.9, "width": 15, "height": 4.6,
+      "text": "{tariff.minutes_to_other_networks}мин", "font_size": 9.4, "bold": true,
+      "color": "#882FCE", "valign": "middle", "max_lines": 1
+    },
+    {
+      "id": "plus", "type": "text", "x": 24.6, "y": 32.9, "width": 4, "height": 4.6,
+      "text": "+", "font_size": 9.4, "bold": true, "color": "#882FCE", "valign": "middle"
+    },
+    { "id": "icon-globe", "type": "image", "x": 29.9, "y": 33.6, "width": 3.3, "height": 3.3, "asset_id": "icon-globe" },
+    {
+      "id": "internet", "type": "text", "x": 34.2, "y": 32.9, "width": 16, "height": 4.6,
+      "text": "{tariff.internet_gb} ГБ", "font_size": 9.4, "bold": true, "color": "#882FCE",
+      "valign": "middle", "max_lines": 1
+    },
+    {
+      "id": "minutes-caption", "type": "text", "x": 5.8, "y": 38, "width": 22, "height": 5.6,
+      "text": "Басқа желілерге\nНа другие сети", "font_size": 5.3, "color": "#090909",
+      "line_height": 1.45
+    },
+    {
+      "id": "internet-caption", "type": "text", "x": 30.1, "y": 38, "width": 20, "height": 5.6,
+      "text": "трафик\nИнтернет", "font_size": 5.3, "color": "#090909", "line_height": 1.45
+    },
+
+    {
+      "id": "price-tariff-card", "type": "rect", "x": 4.4, "y": 46.2, "width": 22.4, "height": 10.5,
+      "fill": "#FFFFFF", "stroke": "#DFDFDF", "stroke_width": 0.7, "radius": 1.5
+    },
+    {
+      "id": "price-tariff-label", "type": "text", "x": 6.1, "y": 46.9, "width": 20, "height": 4.6,
+      "text": "Тарифпен\nС тарифом", "font_size": 4.8, "color": "#090909", "line_height": 1.35
+    },
+    {
+      "id": "price-tariff", "type": "text", "x": 6.1, "y": 51.4, "width": 20.5, "height": 4.4,
+      "text": "{price_with_tariff|money}", "font_size": 8.6, "bold": true, "color": "#090909",
+      "valign": "middle", "max_lines": 1
+    },
+    {
+      "id": "price-card", "type": "rect", "x": 28.3, "y": 46.2, "width": 22.4, "height": 10.5,
+      "fill": "#FFFFFF", "stroke": "#DFDFDF", "stroke_width": 0.7, "radius": 1.5
+    },
+    {
+      "id": "price-label", "type": "text", "x": 30, "y": 46.9, "width": 20, "height": 4.6,
+      "text": "Тарифсіз\nБез тарифа", "font_size": 4.8, "color": "#090909", "line_height": 1.35
+    },
+    {
+      "id": "price", "type": "text", "x": 30, "y": 51.4, "width": 20.5, "height": 4.4,
+      "text": "{price_without_tariff|money}", "font_size": 8.6, "bold": true, "color": "#090909",
+      "valign": "middle", "max_lines": 1
+    },
+
+    {
+      "id": "chip-tradein", "type": "rect", "x": 11.1, "y": 58.9, "width": 14.7, "height": 5,
+      "fill": "#FFFFFF", "stroke": "#DFDFDF", "stroke_width": 0.7, "radius": 2.5
+    },
+    { "id": "icon-tradein", "type": "image", "x": 12.5, "y": 60.25, "width": 2.3, "height": 2.3, "asset_id": "icon-tradein" },
+    {
+      "id": "chip-tradein-text", "type": "text", "x": 15.4, "y": 58.9, "width": 10, "height": 5,
+      "text": "Trade-In", "font_size": 6, "color": "#ED1361", "valign": "middle", "max_lines": 1
+    },
+    {
+      "id": "chip-plan", "type": "rect", "x": 27.5, "y": 58.9, "width": 12.5, "height": 5,
+      "fill": "#FFFFFF", "stroke": "#DFDFDF", "stroke_width": 0.7, "radius": 2.5
+    },
+    {
+      "id": "chip-plan-text", "type": "text", "x": 27.5, "y": 58.9, "width": 12.5, "height": 5,
+      "text": "0 - 0 - {installment.months}", "font_size": 6, "color": "#ED1361",
+      "align": "center", "valign": "middle", "max_lines": 1
+    },
+
+    {
+      "id": "phone-body", "type": "rect", "x": 58.6, "y": 27.9, "width": 22.3, "height": 48.4,
+      "fill": "#252525", "radius": 3.2
+    },
+    {
+      "id": "phone-screen", "type": "rect", "x": 59.3, "y": 28.5, "width": 20.9, "height": 47.1,
+      "fill": "#FFFFFF", "radius": 2.6
+    },
+    { "id": "phone-camera", "type": "ellipse", "x": 67.5, "y": 29.2, "width": 0.6, "height": 0.6, "fill": "#252525" },
+    {
+      "id": "phone-speaker", "type": "rect", "x": 68.5, "y": 29.2, "width": 3.8, "height": 0.6,
+      "fill": "#252525", "radius": 0.3
+    },
+    {
+      "id": "qr-caption-kz", "type": "text", "x": 59.8, "y": 37.4, "width": 20, "height": 4.8,
+      "text": "Барлық бөліп төлеу нұсқалары", "font_size": 4.8, "align": "center",
+      "line_height": 1.3
+    },
+    {
+      "id": "qr", "type": "qr", "x": 62.2, "y": 43.9, "size": 15.2,
+      "data": "{qr_data}", "color": "#000000", "background": "#FFFFFF"
+    },
+    {
+      "id": "qr-caption-ru", "type": "text", "x": 59.8, "y": 60.8, "width": 20, "height": 4.8,
+      "text": "Все варианты рассрочки", "font_size": 4.8, "align": "center", "line_height": 1.3
+    }
+  ]
+}

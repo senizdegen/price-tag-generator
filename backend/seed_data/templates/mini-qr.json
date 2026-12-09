@@ -1,0 +1,17 @@
+{
+  "name": "Мини QR 25×28 мм",
+  "unit": "mm",
+  "size": { "width": 25.4, "height": 27.9 },
+  "background": "#FFFFFF",
+  "elements": [
+    {
+      "id": "title", "type": "text", "x": 0.6, "y": 1.1, "width": 24.2, "height": 4.2,
+      "text": "{name}", "font_size": 4.2, "bold": true, "align": "center", "max_lines": 2,
+      "line_height": 1.15
+    },
+    {
+      "id": "qr", "type": "qr", "x": 3.35, "y": 6.2, "size": 18.7,
+      "data": "{qr_data}", "color": "#5C3887", "background": "#FFFFFF"
+    }
+  ]
+}

@@ -33,3 +33,48 @@ def png_asset() -> bytes:
     buffer = BytesIO()
     Image.new("RGBA", (16, 16), (138, 43, 226, 255)).save(buffer, format="PNG")
     return buffer.getvalue()
+
+
+# --- database -------------------------------------------------------------------------------
+# Tests marked `db` run against a real Postgres (docker compose `db` creates `pricetags_test`).
+
+import os  # noqa: E402
+from collections.abc import AsyncIterator  # noqa: E402
+
+from sqlalchemy.ext.asyncio import (  # noqa: E402
+    AsyncEngine,
+    AsyncSession,
+    create_async_engine,
+)
+
+TEST_DATABASE_URL = os.environ.get(
+    "TEST_DATABASE_URL", "postgresql+asyncpg://postgres:postgres@localhost:5432/pricetags_test"
+)
+
+
+@pytest.fixture(scope="session")
+async def engine() -> AsyncIterator[AsyncEngine]:
+    import app.models  # noqa: F401  (register tables)
+    from app.db import Base
+
+    engine = create_async_engine(TEST_DATABASE_URL)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+        await conn.run_sync(Base.metadata.create_all)
+    yield engine
+    await engine.dispose()
+
+
+@pytest.fixture
+async def session(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
+    """Each test runs inside a transaction that is rolled back afterwards."""
+    async with engine.connect() as conn:
+        transaction = await conn.begin()
+        session = AsyncSession(
+            bind=conn, expire_on_commit=False, join_transaction_mode="create_savepoint"
+        )
+        try:
+            yield session
+        finally:
+            await session.close()
+            await transaction.rollback()

@@ -33,6 +33,7 @@ package = false
 [tool.ruff]
 line-length = 100
 target-version = "py313"
+extend-exclude = ["alembic"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
@@ -41,6 +42,7 @@ select = ["E", "F", "I", "UP", "B"]
 strict = true
 plugins = ["pydantic.mypy"]
 ignore_missing_imports = true
+untyped_calls_exclude = ["pymupdf", "reportlab"]
 
 [[tool.mypy.overrides]]
 module = ["alembic.*"]
@@ -52,7 +54,3 @@ asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
 markers = ["db: test needs Postgres"]
-
-[[tool.mypy.overrides]]
-module = ["pymupdf.*", "reportlab.*"]
-disallow_untyped_calls = false
