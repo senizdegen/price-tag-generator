@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { createContext, use, type ReactNode } from 'react'
+import { createContext, use, useEffect, type ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
-import { api, ApiError } from './api'
+import { api, ApiError, SESSION_EXPIRED } from './api'
 import type { User } from './types'
 
 interface AuthState {
@@ -33,14 +33,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     onSuccess: (user) => client.setQueryData(['me'], user),
   })
 
+  // Forget the user and every cached query except `me` itself; RequireAuth then redirects to /login.
+  const signOut = () => {
+    client.setQueryData(['me'], null)
+    client.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' })
+  }
+  useEffect(() => {
+    window.addEventListener(SESSION_EXPIRED, signOut)
+    return () => window.removeEventListener(SESSION_EXPIRED, signOut)
+  })
+
   const state: AuthState = {
     user: me.data ?? null,
     loading: me.isPending,
     login: (username, password) => loginMutation.mutateAsync({ username, password }),
     logout: async () => {
       await api.logout()
-      client.clear()
-      client.setQueryData(['me'], null)
+      signOut()
     },
   }
   return <AuthContext value={state}>{children}</AuthContext>

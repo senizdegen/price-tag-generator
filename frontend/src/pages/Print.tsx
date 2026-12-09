@@ -104,7 +104,9 @@ export default function Print() {
                       min={0}
                       max={1000}
                       className="input-sm"
-                      value={copies[p.id] ?? 0}
+                      placeholder="0"
+                      value={copies[p.id] || ''}
+                      onFocus={(e) => e.target.select()}
                       onChange={(e) =>
                         setCopies({ ...copies, [p.id]: Math.max(0, Math.min(1000, Number(e.target.value))) })
                       }

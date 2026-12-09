@@ -124,6 +124,9 @@ export default function Canvas({ definition, product, zoom, selectedId, editable
   const transformer = useRef<Konva.Transformer>(null)
   const layer = useRef<Konva.Layer>(null)
   const selected = definition.elements.find((e) => e.id === selectedId)
+  // Double-click on a text element edits its raw template text ({name}, …) right on the canvas.
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const editing = definition.elements.find((e) => e.id === editingId)
 
   // Konva draws text on a canvas: redraw once the web font has actually loaded.
   useEffect(() => {
@@ -161,6 +164,7 @@ export default function Canvas({ definition, product, zoom, selectedId, editable
   }
 
   return (
+    <div className="relative">
     <Stage
       width={width}
       height={height}
@@ -183,6 +187,8 @@ export default function Canvas({ definition, product, zoom, selectedId, editable
             draggable={editable}
             onMouseDown={() => onSelect(e.id)}
             onTap={() => onSelect(e.id)}
+            onDblClick={() => editable && e.type === 'text' && setEditingId(e.id)}
+            onDblTap={() => editable && e.type === 'text' && setEditingId(e.id)}
             onDragStart={() => onSelect(e.id)}
             onDragEnd={(ev) => handleDragEnd(e, ev.target)}
             onTransformEnd={(ev) => handleTransformEnd(e, ev.target)}
@@ -209,5 +215,30 @@ export default function Canvas({ definition, product, zoom, selectedId, editable
         />
       </Layer>
     </Stage>
+    {editing?.type === 'text' && (
+      <textarea
+        autoFocus
+        className="absolute resize-none border border-violet-500 bg-white p-0 outline-none"
+        style={{
+          left: toPx(editing.x, unit, zoom),
+          top: toPx(editing.y, unit, zoom),
+          width: toPx(editing.width, unit, zoom),
+          minHeight: toPx(editing.height, unit, zoom),
+          fontFamily: 'Noto Sans',
+          fontSize: ptToPx(editing.font_size, zoom),
+          fontWeight: editing.bold ? 700 : 400,
+          lineHeight: editing.line_height,
+          textAlign: editing.align,
+          color: editing.color,
+        }}
+        value={editing.text}
+        onChange={(ev) => onChange(editing.id, { text: ev.target.value })}
+        onBlur={() => setEditingId(null)}
+        onKeyDown={(ev) => {
+          if (ev.key === 'Escape' || (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey))) setEditingId(null)
+        }}
+      />
+    )}
+    </div>
   )
 }
